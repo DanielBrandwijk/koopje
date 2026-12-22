@@ -15,5 +15,9 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Bron: PrijsProfeet (gratis, zonder sleutel: 30 verzoeken per minuut). Bronvermelding met link staat op elk scherm met hun gegevens.
 - Ophalen: edge function `koopje-ophalen` (code in `supabase/functions/`). pg_cron start hem elke ochtend om 06:10 UTC voor AH, Jumbo, Dirk en Aldi, na elkaar. Om 11:25 UTC volgt een herkansing voor winkels die mislukten. De knop in de app doet hetzelfde.
 - Alleen huidige en komende acties worden bewaard (`kp_aanbiedingen`); afgelopen acties worden gewist. Er wordt geen prijsgeschiedenis opgeslagen.
-- Koppelen: `kp_kandidaten()` zoekt per product op de woorden van de naam (of het zoekwoord) en het merk. Wat je goedkeurt of afwijst staat in `kp_koppelingen`, per winkelartikel, en geldt ook de weken erna.
+- Koppelen: `kp_kandidaten()` zoekt per product op de woorden van de naam (of het zoekwoord) en het merk. Woorden met een min ervoor sluiten uit ('coca cola zero -cherry'). Met een zoekwoord zoekt hij alleen daarop, niet op alles van het merk. Wat je goedkeurt of afwijst staat in `kp_koppelingen`, per winkelartikel, en geldt ook de weken erna.
 - Prijs per verpakking bij een actie = kassabedrag gedeeld door het aantal dat je moet kopen (1+1, 2e halve prijs, 3 voor € 5). Vergelijken gebeurt per kg, liter of stuk als beide formaten bekend zijn.
+
+## Deze week
+- Startscherm. Per product de goedkoopste goedgekeurde actie die nu loopt, gegroepeerd per winkel (AH eerst), met het verschil met AH: de AH-actie, of anders jullie normale prijs.
+- Acties die niet goedkoper zijn dan jullie normale prijs staan ingeklapt onderaan. Komende acties staan onder Binnenkort.

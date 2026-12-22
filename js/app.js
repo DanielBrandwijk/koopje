@@ -169,6 +169,121 @@ async function koppelScherm(laad = true) {
     ${BRON}`;
 }
 
+/* ---------- Deze week ---------- */
+const WINKEL_VOLGORDE = ['albert_heijn', 'jumbo', 'dirk', 'aldi']; // AH is de hoofdwinkel
+let weekWinkel = lees('weekWinkel', 'alle');
+const pe = (a) => (a && a.per_eenheid !== null && a.per_eenheid !== undefined ? Number(a.per_eenheid) : null);
+const goedkoopste = (lijst) => lijst.slice().sort((a, b) => (pe(a) ?? 1e9) - (pe(b) ?? 1e9))[0] || null;
+
+// Per product: de goedkoopste actie per winkel nu, wat het bij AH kost en wat er binnenkort komt.
+function weekGegevens() {
+  const uit = [];
+  for (const p of producten.filter((x) => x.actief)) {
+    const alle = goedgekeurd(p.id);
+    if (!alle.length) continue;
+    const nu = alle.filter(loopt);
+    const perWinkel = {};
+    for (const w of WINKEL_VOLGORDE) { const b = goedkoopste(nu.filter((a) => a.winkel === w)); if (b) perWinkel[w] = b; }
+    const beste = goedkoopste(Object.values(perWinkel));
+    // Vergelijken met AH: de AH-actie als die er is, anders jullie normale prijs (die is van AH).
+    const ah = perWinkel.albert_heijn;
+    // Een verschil per kg/liter terugrekenen naar jullie eigen verpakking.
+    const factor = (a) => (a.vergelijk === 'eenheid' ? Number(p.hoeveelheid) : 1);
+    const winst = (a) => {
+      if (!a || pe(a) === null) return null;
+      const ref = ah && pe(ah) !== null && ah.vergelijk === a.vergelijk ? pe(ah) : a.normaal !== null && a.normaal !== undefined ? Number(a.normaal) : null;
+      return ref === null ? null : Math.round((ref - pe(a)) * factor(a) * 100) / 100;
+    };
+    const straks = goedkoopste(alle.filter((a) => !loopt(a) && !nu.some((n) => n.winkel === a.winkel && (pe(n) ?? 1e9) <= (pe(a) ?? 1e9))));
+    uit.push({ p, perWinkel, beste, winst, straks });
+  }
+  return uit;
+}
+
+function weekRegel(r, a, metWinkel) {
+  const { p } = r;
+  const labels = [
+    a.onder_koopprijs ? '<span class="label goed">Onder koopprijs</span>' : '',
+    a.korting_pct > 0 ? `<span class="label">${a.korting_pct}% goedkoper</span>` : '',
+    a.korting_pct !== null && a.korting_pct <= 0 ? '<span class="label let">Niet goedkoper dan normaal</span>' : '',
+    a.aantal_nodig > 1 ? `<span class="label let">Koop er ${a.aantal_nodig}${p.voorraad_max && a.aantal_nodig > p.voorraad_max ? `, meer dan je max (${p.voorraad_max})` : ''}</span>` : '',
+    p.houdbaar && a.onder_koopprijs ? `<span class="label goed">Inslaan${p.voorraad_max ? ` tot ${p.voorraad_max}` : ''}</span>` : '',
+    a.kaart ? `<span class="label let">${esc(a.kaart)}</span>` : ''
+  ].join('');
+  // In de weergave per winkel: zeggen als het ergens anders goedkoper is.
+  const elders = !metWinkel && r.beste && r.beste !== a && pe(r.beste) !== null && pe(a) !== null && pe(r.beste) < pe(a)
+    ? `<small class="elders">Bij ${WINKEL_LANG[r.beste.winkel]} goedkoper: ${euro(r.beste.per_stuk)}</small>` : '';
+  const w = r.winst(a);
+  const ahTekst = !elders && a.winkel !== 'albert_heijn' && w !== null
+    ? (w > 0.004 ? `<small class="ahverschil">${euro(w)} goedkoper dan bij AH</small>` : `<small class="ahverschil duur">Bij AH even duur of goedkoper</small>`) : '';
+  const sub = [`${metWinkel ? WINKEL[a.winkel] + ' · ' : ''}${a.naam}`, a.actie_tekst, geldig(a)].filter(Boolean).map(esc).join(' · ');
+  // Andere verpakking dan die van jullie: ook de prijs voor jullie verpakking laten zien.
+  const anders = a.vergelijk === 'eenheid' && pe(a) !== null && Math.abs(Number(a.hoeveelheid) - Number(p.hoeveelheid)) > Number(p.hoeveelheid) * 0.05;
+  const omgerekend = anders ? `<small class="koop">= ${euro(pe(a) * Number(p.hoeveelheid))} per ${esc(formaat(p))}</small>` : '';
+  return `<a class="product weekregel" href="${esc(a.link || '#/koppelen')}" ${a.link ? 'target="_blank" rel="noopener"' : ''}>
+    <span class="tekst"><b>${p.favoriet ? '<span class="ster" aria-label="Favoriet">★</span> ' : ''}${esc(p.naam)}${p.variant ? ` <span class="klein">${esc(p.variant)}</span>` : ''}</b><small>${sub}</small>${ahTekst}${elders}${labels ? `<span>${labels}</span>` : ''}</span>
+    <span class="prijs"><b>${euro(a.per_stuk)}</b>${omgerekend}${p.normale_prijs !== null ? `<small>normaal ${euro(p.normale_prijs)}</small>` : ''}</span>
+  </a>`;
+}
+
+const sorteer = (lijst, a) => lijst.sort((x, y) => (a(y).onder_koopprijs - a(x).onder_koopprijs) || ((a(y).korting_pct ?? -999) - (a(x).korting_pct ?? -999)));
+
+async function weekScherm() {
+  const nr = schermNr;
+  if (!producten.length) scherm.innerHTML = '<p class="leegte">Even laden…</p>';
+  const oud = await laadAlles();
+  if (nr !== schermNr) return;
+  zetTabs();
+  const data = weekGegevens();
+  // Alleen acties die echt goedkoper zijn dan jullie normale prijs tellen mee; de rest staat ingeklapt onderaan.
+  const voordeel = (a) => a && (a.korting_pct === null || a.korting_pct === undefined || a.korting_pct > 0);
+  const nietGoedkoper = data.filter((r) => { const a = weekWinkel === 'alle' ? r.beste : r.perWinkel[weekWinkel]; return a && !voordeel(a); });
+  const nu = data.filter((r) => voordeel(r.beste));
+  const open = aantalVoorstellen();
+  const telling = Object.fromEntries(WINKEL_VOLGORDE.map((w) => [w, nu.filter((r) => voordeel(r.perWinkel[w])).length]));
+  if (weekWinkel !== 'alle' && !WINKEL[weekWinkel]) weekWinkel = 'alle';
+
+  let inhoud;
+  if (!nu.length) {
+    const gekoppeld = producten.some((p) => p.actief && goedgekeurd(p.id).length);
+    inhoud = `<div class="kaart vol"><h2>${gekoppeld ? 'Deze week niets goedkoper' : 'Nog niets gekoppeld'}</h2>
+      <p class="klein">${gekoppeld ? 'Geen van jullie gekoppelde producten is nu goedkoper dan normaal.' : 'Koppel eerst aanbiedingen aan jullie producten. Daarna zie je hier elke week wat waar goedkoop is.'}</p>
+      ${open ? `<a class="knop" href="#/koppelen">Naar Koppelen (${open})</a>` : ''}</div>`;
+  } else if (weekWinkel === 'alle') {
+    // Elk product één keer: bij de winkel waar het het goedkoopst is. AH eerst.
+    inhoud = WINKEL_VOLGORDE.map((w) => {
+      const hier = sorteer(nu.filter((r) => r.beste.winkel === w), (r) => r.beste);
+      if (!hier.length) return '';
+      const bespaar = w === 'albert_heijn' ? 0 : hier.reduce((s, r) => s + Math.max(0, (r.winst(r.beste) ?? 0) * (r.beste.aantal_nodig || 1)), 0);
+      return `<h2 class="groepkop">Het goedkoopst bij ${WINKEL_LANG[w]} · ${hier.length}</h2>
+        ${bespaar >= 0.01 ? `<p class="bespaar">Samen ca. ${euro(bespaar)} goedkoper dan bij AH</p>` : ''}
+        <div class="kaart">${hier.map((r) => weekRegel(r, r.beste, false)).join('')}</div>`;
+    }).join('');
+  } else {
+    const hier = sorteer(nu.filter((r) => voordeel(r.perWinkel[weekWinkel])), (r) => r.perWinkel[weekWinkel]);
+    inhoud = hier.length
+      ? `<div class="kaart">${hier.map((r) => weekRegel(r, r.perWinkel[weekWinkel], false)).join('')}</div>`
+      : `<p class="leegte">Deze week niets van jullie in de aanbieding bij ${WINKEL_LANG[weekWinkel]}.</p>`;
+  }
+  const straks = data.filter((r) => r.straks && (weekWinkel === 'alle' || r.straks.winkel === weekWinkel));
+  const onder = nu.filter((r) => r.beste.onder_koopprijs).length;
+
+  scherm.innerHTML = `<div class="kop"><h1>Deze week</h1><span class="klein">${new Date().toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>
+    ${nu.length ? `<div class="kaart vol samenvatting"><b>${nu.length} ${nu.length === 1 ? 'product' : 'producten'} in de aanbieding</b>${onder ? ` · <span class="koop">${onder} onder koopprijs</span>` : ''}</div>` : ''}
+    <div class="filters" role="group" aria-label="Winkel">
+      <button type="button" data-weekwinkel="alle" aria-pressed="${weekWinkel === 'alle'}">Alle</button>
+      ${WINKEL_VOLGORDE.map((w) => `<button type="button" data-weekwinkel="${w}" aria-pressed="${weekWinkel === w}">${WINKEL[w]} (${telling[w]})</button>`).join('')}
+    </div>
+    ${inhoud}
+    ${straks.length ? `<h2 class="groepkop">Binnenkort</h2><div class="kaart">${straks.map((r) => weekRegel(r, r.straks, true)).join('')}</div>` : ''}
+    ${nietGoedkoper.length ? `<details class="uitklap ingeklapt"><summary>Wel in de aanbieding, niet goedkoper dan normaal (${nietGoedkoper.length})</summary>
+      <div class="kaart">${nietGoedkoper.map((r) => weekRegel(r, weekWinkel === 'alle' ? r.beste : r.perWinkel[weekWinkel], true)).join('')}</div></details>` : ''}
+    ${open ? `<a class="kaart vol tip" href="#/koppelen">Nog ${open} ${open === 1 ? 'product' : 'producten'} met nieuwe voorstellen. <b>Bekijk ze in Koppelen</b></a>` : ''}
+    ${standBlok()}
+    ${oud ? `<p class="stand">Geen verbinding. Dit is de stand van ${tijdstip(oud)}.</p>` : ''}
+    ${BRON}`;
+}
+
 async function koppel(soort, aid, pid) {
   if (soort === 'allesfout') {
     const rijen = voorstellen(pid).map((a) => ({ product_id: pid, basis_id: a.basis_id, winkel: a.winkel, naam: a.naam.slice(0, 200), keuze: 'fout' }));
@@ -284,7 +399,7 @@ function productVel(p) {
     <label class="vink"><input type="checkbox" name="houdbaar" ${p.houdbaar ? 'checked' : ''}><span>Lang houdbaar<small>Mag je inslaan als het goedkoop is.</small></span></label>
     <details class="uitklap" ${p.voorraad_max || p.zoekterm || p.notitie || !p.actief ? 'open' : ''}><summary>Meer opties</summary>
       <label class="veld">Hoeveel inslaan, hooguit?<input name="voorraad_max" inputmode="numeric" value="${esc(p.voorraad_max || '')}" placeholder="Bijvoorbeeld 4" autocomplete="off"><small>Bij 1+1 gratis of 3 voor € 5 nooit meer dan dit aantal.</small></label>
-      <label class="veld">Zoekwoord voor aanbiedingen<input name="zoekterm" maxlength="80" value="${esc(p.zoekterm || '')}" placeholder="Leeg = de naam" autocomplete="off"><small>Handig als de winkels het anders noemen, bijvoorbeeld 'pampers' in plaats van 'luiers'.</small></label>
+      <label class="veld">Zoekwoord voor aanbiedingen<input name="zoekterm" maxlength="80" value="${esc(p.zoekterm || '')}" placeholder="Leeg = de naam" autocomplete="off"><small>Handig als de winkels het anders noemen, bijvoorbeeld 'pampers' in plaats van 'luiers'. Alle woorden moeten in de naam staan. Met een min sluit je iets uit: 'coca cola zero -cherry'.</small></label>
       <label class="veld">Notitie<textarea name="notitie" maxlength="500">${esc(p.notitie || '')}</textarea></label>
       ${nieuw ? '' : `<label class="vink"><input type="checkbox" name="verborgen" ${p.actief ? '' : 'checked'}><span>Verbergen<small>Tijdelijk niet nodig. Blijft bewaard.</small></span></label>`}
     </details>
@@ -392,13 +507,14 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { '': productenScherm, producten: productenScherm, koppelen: koppelScherm, instellingen: instellingenScherm };
+const PAGINAS = { '': weekScherm, producten: productenScherm, koppelen: koppelScherm, instellingen: instellingenScherm };
 const TABS = [
-  ['', 'Producten', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
+  ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
+  ['producten', 'Producten', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
   ['koppelen', 'Koppelen', '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>']
 ];
 function zetTabs() {
-  const pagina = scherm.dataset.pagina === 'producten' ? '' : scherm.dataset.pagina;
+  const pagina = scherm.dataset.pagina || '';
   const n = aantalVoorstellen();
   tabs.innerHTML = TABS.map(([k, l, icoon]) => `<a href="#/${k}" ${pagina === k ? 'aria-current="page"' : ''}>
     <svg viewBox="0 0 24 24" aria-hidden="true">${icoon}</svg><span>${l}${k === 'koppelen' && n ? ` <span class="teller" aria-label="${n} nieuw">${n}</span>` : ''}</span></a>`).join('');
@@ -414,7 +530,7 @@ async function route() {
   naarInstellingen.hidden = pagina === 'instellingen';
   zetTabs();
   try {
-    await (PAGINAS[pagina] || productenScherm)();
+    await (PAGINAS[pagina] || weekScherm)();
     zetTabs();
   } catch (e) {
     toonFout(e);
@@ -474,9 +590,10 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel]');
   if (!el) return;
   try {
+    if (el.dataset.weekwinkel) { weekWinkel = el.dataset.weekwinkel; bewaar('weekWinkel', weekWinkel); return weekScherm(); }
     if (el.dataset.filter) { filter = el.dataset.filter; return productenScherm(); }
     if (el.dataset.koppelfilter) { koppelFilter = el.dataset.koppelfilter; return koppelScherm(false); }
     if (el.dataset.koppel) {
