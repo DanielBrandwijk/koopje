@@ -27,3 +27,8 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Zonder bereik: wijzigingen gaan eerst in een wachtrij op de telefoon (localStorage) en worden verstuurd zodra er weer verbinding is.
 - Voorstellen bovenaan: deze week goedkoper dan normaal en nog niet op de lijst. 'Niet nodig' geldt alleen op die telefoon.
 - 'Afgevinkte opruimen' zet `klaar` aan: de regels blijven bewaard (met `prijs` en `normaal_prijs`) voor de besparing in stap 5.
+
+## Bespaard en eigen acties
+- Tab Bespaard: deze week, deze maand en dit jaar. Telt alleen afgevinkte regels in `kp_lijst`: (normaal_prijs − prijs) × aantal. Regels zonder prijs tellen niet mee. De prijs is aan te passen via ⋯ in de lijst.
+- Eigen acties (`kp_eigen_acties`), bijvoorbeeld uit de Bonusbox: onderaan Deze week. Ze werken in de app net als een folderactie (weekoverzicht, voorstellen in de lijst).
+- Klantenkaarten (`kp_instellingen`, sleutel `kaarten`, gedeeld): acties met een kaart tellen alleen mee als die kaart aan staat.

@@ -10,6 +10,8 @@ const vel = document.getElementById('vel');
 
 let producten = lees('producten', []);
 let kandidaten = lees('kandidaten', []);
+let eigenActies = lees('eigenActies', []);
+let kaarten = lees('kaarten', ['Bonuskaart', 'Jumbo']);
 let ophaallog = lees('ophaallog', []);
 let koppelFilter = 'voorstel';
 let filter = 'alle';
@@ -53,14 +55,21 @@ const perEenheid = (prijs, p) => (prijs !== null && p.hoeveelheid ? `${euro(prij
 // Zonder verbinding: de laatst bewaarde stand (geeft dan het tijdstip daarvan terug).
 async function laadAlles() {
   try {
-    [producten, kandidaten, ophaallog] = await Promise.all([
+    let inst;
+    [producten, kandidaten, ophaallog, eigenActies, inst] = await Promise.all([
       api.haal('kp_producten', 'select=*&order=naam.asc'),
       api.rpc('kp_kandidaten', { alleen_goed: false }),
-      api.haal('kp_ophaallog', 'select=winkel,begon,klaar,aantal,fout&order=begon.desc&limit=40')
+      api.haal('kp_ophaallog', 'select=winkel,begon,klaar,aantal,fout&order=begon.desc&limit=40'),
+      api.haal('kp_eigen_acties', 'select=*&geldig_tot=gte.' + vandaag() + '&order=geldig_tot.asc'),
+      api.haal('kp_instellingen', 'select=sleutel,waarde')
     ]);
+    const k = inst.find((r) => r.sleutel === 'kaarten');
+    if (k && Array.isArray(k.waarde)) kaarten = k.waarde;
     bewaar('producten', producten);
     bewaar('kandidaten', kandidaten);
     bewaar('ophaallog', ophaallog);
+    bewaar('eigenActies', eigenActies);
+    bewaar('kaarten', kaarten);
     bewaar('producten_op', Date.now());
     return null;
   } catch (e) {
@@ -78,7 +87,33 @@ const datumKort = (d) => new Date(d + 'T12:00').toLocaleDateString('nl-NL', { we
 const tijdstip = (t) => new Date(t).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const loopt = (a) => a.status === 'active' && (!a.geldig_van || a.geldig_van <= vandaag());
 
-const goedgekeurd = (pid) => kandidaten.filter((k) => k.product_id === pid && k.keuze === 'goed');
+// Actie met klantenkaart: alleen meetellen als jullie die kaart hebben.
+const kaartOk = (a) => !a.kaart || kaarten.some((k) => a.kaart.toLowerCase().includes(k.toLowerCase()));
+const kaartLabel = (a) => (a.kaart && !kaartOk(a) ? `<span class="label let">Alleen met ${esc(a.kaart)}</span>` : '');
+
+// Eigen actie (bijvoorbeeld Bonusbox) omzetten naar dezelfde vorm als een aanbieding.
+function eigenAlsAanbieding(e) {
+  const p = producten.find((x) => x.id === e.product_id);
+  if (!p) return null;
+  const h = p.hoeveelheid ? Number(p.hoeveelheid) : null;
+  const kp = koopprijs(p);
+  const prijs = Number(e.prijs);
+  const deel = (n) => (n === null ? null : h ? n / h : n);
+  const pe = deel(prijs);
+  const nm = p.normale_prijs !== null ? deel(Number(p.normale_prijs)) : null;
+  const ko = kp !== null ? deel(kp) : null;
+  return {
+    product_id: p.id, aanbieding: 'eigen:' + e.id, basis_id: 'eigen:' + e.id, winkel: e.winkel, naam: p.naam + (p.variant ? ' ' + p.variant : ''),
+    afbeelding: null, link: null, per_stuk: prijs, aantal_nodig: e.aantal_nodig, actie_totaal: null, vanprijs: p.normale_prijs,
+    hoeveelheid: h, eenheid: p.eenheid, formaat: formaat(p), actie_tekst: e.omschrijving, kaart: null, max_per_klant: null,
+    status: e.geldig_van > vandaag() ? 'upcoming' : 'active', geldig_van: e.geldig_van, geldig_tot: e.geldig_tot, keuze: 'goed',
+    vergelijk: nm !== null ? (h ? 'eenheid' : 'verpakking') : null, per_eenheid: pe, normaal: nm, koop: ko,
+    onder_koopprijs: ko !== null && pe <= ko, korting_pct: nm > 0 ? Math.round(100 * (1 - pe / nm)) : null, eigen: e.id
+  };
+}
+const eigenVoor = (pid) => eigenActies.filter((e) => e.product_id === pid && e.geldig_tot >= vandaag()).map(eigenAlsAanbieding).filter(Boolean);
+const gekoppeld = (pid) => kandidaten.filter((k) => k.product_id === pid && k.keuze === 'goed');
+const goedgekeurd = (pid) => [...kandidaten.filter((k) => k.product_id === pid && k.keuze === 'goed'), ...eigenVoor(pid)].filter(kaartOk);
 const voorstellen = (pid) => kandidaten.filter((k) => k.product_id === pid && !k.keuze);
 function besteNu(pid) {
   const nu = goedgekeurd(pid).filter(loopt);
@@ -125,7 +160,8 @@ function aanbiedingRegel(a, p, knoppen) {
     a.korting_pct > 0 ? `<span class="label">${a.korting_pct}% goedkoper${a.vergelijk === 'eenheid' ? '' : ' per pak'}</span>` : '',
     a.korting_pct !== null && a.korting_pct <= 0 ? '<span class="label let">Niet goedkoper</span>' : '',
     p.voorraad_max && a.aantal_nodig > p.voorraad_max ? `<span class="label let">Meer dan je max (${p.voorraad_max})</span>` : '',
-    a.kaart ? `<span class="label let">${esc(a.kaart)}</span>` : ''
+    kaartLabel(a),
+    a.eigen ? '<span class="label eigen">Eigen actie</span>' : ''
   ].join('');
   const sub = [a.formaat, a.actie_tekst, geldig(a)].filter(Boolean).map(esc).join(' · ');
   return `<div class="aanbieding">
@@ -142,10 +178,10 @@ async function koppelScherm(laad = true) {
   if (nr !== schermNr) return;
   const actief = producten.filter((p) => p.actief);
   const metVoorstel = actief.filter((p) => voorstellen(p.id).length);
-  const metKoppeling = actief.filter((p) => goedgekeurd(p.id).length);
+  const metKoppeling = actief.filter((p) => gekoppeld(p.id).length);
   const lijst = koppelFilter === 'voorstel' ? metVoorstel : metKoppeling;
   const kaart = (p) => {
-    const rijen = koppelFilter === 'voorstel' ? voorstellen(p.id) : goedgekeurd(p.id);
+    const rijen = koppelFilter === 'voorstel' ? voorstellen(p.id) : gekoppeld(p.id);
     const sub = [p.variant, p.merk_keuze === 'vast' ? p.merk : p.merk_keuze === 'a_merk' ? 'A-merk' : '', formaat(p),
       p.normale_prijs !== null ? `normaal ${euro(p.normale_prijs)}` : ''].filter(Boolean).map(esc).join(' · ');
     const knop = (a) => koppelFilter === 'voorstel'
@@ -209,7 +245,8 @@ function weekRegel(r, a, metWinkel) {
     a.korting_pct !== null && a.korting_pct <= 0 ? '<span class="label let">Niet goedkoper dan normaal</span>' : '',
     a.aantal_nodig > 1 ? `<span class="label let">Koop er ${a.aantal_nodig}${p.voorraad_max && a.aantal_nodig > p.voorraad_max ? `, meer dan je max (${p.voorraad_max})` : ''}</span>` : '',
     p.houdbaar && a.onder_koopprijs ? `<span class="label goed">Inslaan${p.voorraad_max ? ` tot ${p.voorraad_max}` : ''}</span>` : '',
-    a.kaart ? `<span class="label let">${esc(a.kaart)}</span>` : ''
+    kaartLabel(a),
+    a.eigen ? '<span class="label eigen">Eigen actie</span>' : ''
   ].join('');
   // In de weergave per winkel: zeggen als het ergens anders goedkoper is.
   const elders = !metWinkel && r.beste && r.beste !== a && pe(r.beste) !== null && pe(a) !== null && pe(r.beste) < pe(a)
@@ -221,7 +258,8 @@ function weekRegel(r, a, metWinkel) {
   // Andere verpakking dan die van jullie: ook de prijs voor jullie verpakking laten zien.
   const anders = a.vergelijk === 'eenheid' && pe(a) !== null && Math.abs(Number(a.hoeveelheid) - Number(p.hoeveelheid)) > Number(p.hoeveelheid) * 0.05;
   const omgerekend = anders ? `<small class="koop">= ${euro(pe(a) * Number(p.hoeveelheid))} per ${esc(formaat(p))}</small>` : '';
-  return `<a class="product weekregel" href="${esc(a.link || '#/koppelen')}" ${a.link ? 'target="_blank" rel="noopener"' : ''}>
+  const doel = a.eigen ? `href="#/" data-eigen="${esc(a.eigen)}"` : `href="${esc(a.link || '#/koppelen')}" ${a.link ? 'target="_blank" rel="noopener"' : ''}`;
+  return `<a class="product weekregel" ${doel}>
     <span class="tekst"><b>${p.favoriet ? '<span class="ster" aria-label="Favoriet">★</span> ' : ''}${esc(p.naam)}${p.variant ? ` <span class="klein">${esc(p.variant)}</span>` : ''}</b><small>${sub}</small>${ahTekst}${elders}${labels ? `<span>${labels}</span>` : ''}</span>
     <span class="prijs"><b>${euro(a.per_stuk)}</b>${omgerekend}${p.normale_prijs !== null ? `<small>normaal ${euro(p.normale_prijs)}</small>` : ''}</span>
   </a>`;
@@ -280,9 +318,131 @@ async function weekScherm() {
     ${nietGoedkoper.length ? `<details class="uitklap ingeklapt"><summary>Wel in de aanbieding, niet goedkoper dan normaal (${nietGoedkoper.length})</summary>
       <div class="kaart">${nietGoedkoper.map((r) => weekRegel(r, weekWinkel === 'alle' ? r.beste : r.perWinkel[weekWinkel], true)).join('')}</div></details>` : ''}
     ${open ? `<a class="kaart vol tip" href="#/koppelen">Nog ${open} ${open === 1 ? 'product' : 'producten'} met nieuwe voorstellen. <b>Bekijk ze in Koppelen</b></a>` : ''}
+    ${eigenBlok()}
     ${standBlok()}
     ${oud ? `<p class="stand">Geen verbinding. Dit is de stand van ${tijdstip(oud)}.</p>` : ''}
     ${BRON}`;
+}
+
+/* ---------- Eigen acties (bijvoorbeeld Bonusbox) ---------- */
+const naamVan = (pid) => { const p = producten.find((x) => x.id === pid); return p ? p.naam + (p.variant ? ' ' + p.variant : '') : 'Onbekend product'; };
+function eigenBlok() {
+  const lopend = eigenActies.filter((e) => e.geldig_tot >= vandaag()).sort((a, b) => a.geldig_tot.localeCompare(b.geldig_tot));
+  return `<h2 class="groepkop">Eigen acties</h2>
+    <div class="kaart">${lopend.map((e) => `<button class="product" data-eigen="${e.id}">
+      <span class="tekst"><b>${esc(naamVan(e.product_id))}</b><small>${WINKEL[e.winkel]} · ${esc(e.omschrijving)}${e.aantal_nodig > 1 ? ` · koop er ${e.aantal_nodig}` : ''} · t/m ${datumKort(e.geldig_tot)}</small></span>
+      <span class="prijs"><b>${euro(e.prijs)}</b></span></button>`).join('')}
+      <p class="klein" style="margin:${lopend.length ? '10px 0 0' : '0'}">Persoonlijke aanbiedingen, zoals uit de Bonusbox of de Jumbo-app, staan niet in de folder. Zet ze hier, dan tellen ze mee in het overzicht en de lijst.</p>
+      <button class="knop licht breed" data-eigen="nieuw" style="margin-top:10px">+ Eigen actie</button></div>`;
+}
+// Eerstvolgende zondag (bonusweken lopen van maandag t/m zondag).
+function zondag() { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return d.toLocaleDateString('sv-SE'); }
+function eigenVel(e) {
+  const nieuw = !e;
+  e = e || { product_id: '', winkel: 'albert_heijn', omschrijving: 'Bonusbox', prijs: '', aantal_nodig: 1, geldig_van: vandaag(), geldig_tot: zondag() };
+  const opties = producten.filter((p) => p.actief || p.id === e.product_id).slice().sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  vel.innerHTML = `<form data-form="eigen" ${nieuw ? '' : `data-id="${e.id}"`} novalidate>
+    <h2 id="velKop">${nieuw ? 'Eigen actie' : 'Eigen actie wijzigen'}</h2>
+    <label class="veld">Product<select name="product" required><option value="">Kies een product…</option>${opties.map((p) => `<option value="${p.id}" ${p.id === e.product_id ? 'selected' : ''}>${esc(p.naam + (p.variant ? ' ' + p.variant : ''))}</option>`).join('')}</select></label>
+    <div class="rij">
+      <label class="veld">Winkel<select name="winkel">${WINKEL_VOLGORDE.map((w) => `<option value="${w}" ${e.winkel === w ? 'selected' : ''}>${WINKEL_LANG[w]}</option>`).join('')}</select></label>
+      <label class="veld">Wat voor actie<input name="omschrijving" required maxlength="60" value="${esc(e.omschrijving)}"></label>
+    </div>
+    <div class="rij">
+      <label class="veld">Prijs per stuk<input name="prijs" inputmode="decimal" value="${e.prijs === '' ? '' : String(e.prijs).replace('.', ',')}" placeholder="1,99"><small>Wat je met de actie per verpakking betaalt</small></label>
+      <label class="veld">Koop er<input name="aantal" inputmode="numeric" value="${e.aantal_nodig}"><small>Minimaal aantal voor de actie</small></label>
+    </div>
+    <div class="rij">
+      <label class="veld">Vanaf<input name="van" type="date" value="${e.geldig_van}"></label>
+      <label class="veld">Tot en met<input name="tot" type="date" required value="${e.geldig_tot}"></label>
+    </div>
+    <p class="foutregel" role="alert"></p>
+    <div class="knoppen"><button type="button" class="knop licht" data-doe="sluit">Annuleren</button><button class="knop">Opslaan</button></div>
+    ${nieuw ? '' : '<button type="button" class="knop gevaar breed" data-doe="eigenwis" style="margin-top:12px">Actie verwijderen</button>'}
+  </form>`;
+  vel.showModal();
+}
+async function bewaarEigen(f) {
+  const rij = {
+    product_id: f.product.value, winkel: f.winkel.value, omschrijving: f.omschrijving.value.trim(),
+    prijs: leesGetal(f.prijs.value), aantal_nodig: leesGetal(f.aantal.value), geldig_van: f.van.value || vandaag(), geldig_tot: f.tot.value
+  };
+  if (!rij.product_id) { f.product.focus(); throw new Error('Kies een product.'); }
+  if (!rij.omschrijving) { f.omschrijving.focus(); throw new Error('Vul in wat voor actie het is, bijvoorbeeld Bonusbox.'); }
+  if (!(rij.prijs !== null && rij.prijs >= 0 && rij.prijs < 1000)) { f.prijs.focus(); throw new Error('Vul de prijs per stuk in, bijvoorbeeld 1,99.'); }
+  if (!(Number.isInteger(rij.aantal_nodig) && rij.aantal_nodig >= 1 && rij.aantal_nodig <= 99)) { f.aantal.focus(); throw new Error('Koop er: een heel getal van 1 tot 99.'); }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rij.geldig_tot) || rij.geldig_tot < rij.geldig_van) { f.tot.focus(); throw new Error('De einddatum moet op of na de begindatum liggen.'); }
+  rij.prijs = Math.round(rij.prijs * 100) / 100;
+  if (f.dataset.id) await api.wijzig('kp_eigen_acties', 'id=eq.' + f.dataset.id, rij);
+  else await api.voegToe('kp_eigen_acties', rij);
+}
+
+/* ---------- Bespaard ---------- */
+// Alleen afgevinkte producten tellen, vergeleken met jullie eigen normale prijs.
+let afgevinktGeschiedenis = lees('bespaard', []);
+const bespaardOp = (r) => (r.prijs !== null && r.prijs !== undefined && r.normaal_prijs !== null && r.normaal_prijs !== undefined
+  ? Math.max(0, (Number(r.normaal_prijs) - Number(r.prijs)) * (r.aantal || 1)) : 0);
+function maandagVan(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function weekNummer(d) {
+  const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  x.setUTCDate(x.getUTCDate() + 4 - (x.getUTCDay() || 7));
+  return Math.ceil(((x - Date.UTC(x.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+}
+async function bespaardScherm() {
+  const nr = schermNr;
+  const nu = new Date();
+  const jaarBegin = new Date(nu.getFullYear(), 0, 1);
+  const weken = 8;
+  const eersteWeek = maandagVan(new Date(nu.getTime() - (weken - 1) * 7 * 864e5));
+  const vanaf = new Date(Math.min(jaarBegin, eersteWeek));
+  let oud = null;
+  if (!afgevinktGeschiedenis.length) scherm.innerHTML = '<p class="leegte">Even laden…</p>';
+  try {
+    afgevinktGeschiedenis = await api.haal('kp_lijst', 'select=id,tekst,winkel,aantal,prijs,normaal_prijs,afgevinkt_op&afgevinkt=eq.true&afgevinkt_op=gte.' + vanaf.toISOString() + '&order=afgevinkt_op.desc&limit=5000');
+    bewaar('bespaard', afgevinktGeschiedenis); bewaar('bespaard_op', Date.now());
+  } catch (e) { if (!e.offline) throw e; oud = lees('bespaard_op'); }
+  if (nr !== schermNr) return;
+  // Afgevinkt op deze telefoon maar nog niet verstuurd: alvast meetellen.
+  const rijen = new Map(afgevinktGeschiedenis.map((r) => [r.id, r]));
+  for (const i of lijst) {
+    if (i.afgevinkt) rijen.set(i.id, { ...i, afgevinkt_op: i.afgevinkt_op || rijen.get(i.id)?.afgevinkt_op || new Date().toISOString() });
+    else rijen.delete(i.id);
+  }
+  const alle = [...rijen.values()].map((r) => ({ ...r, d: new Date(r.afgevinkt_op), b: bespaardOp(r) }));
+  const som = (l) => l.reduce((t, r) => t + r.b, 0);
+  const dezeWeek = alle.filter((r) => r.d >= maandagVan(nu));
+  const dezeMaand = alle.filter((r) => r.d >= new Date(nu.getFullYear(), nu.getMonth(), 1));
+  const ditJaar = alle.filter((r) => r.d >= jaarBegin);
+  const zonderPrijs = ditJaar.filter((r) => r.normaal_prijs === null || r.normaal_prijs === undefined || r.prijs === null || r.prijs === undefined).length;
+  const reeks = Array.from({ length: weken }, (_, k) => {
+    const van = new Date(eersteWeek.getTime()); van.setDate(van.getDate() + k * 7);
+    const tot = new Date(van.getTime()); tot.setDate(tot.getDate() + 7);
+    return { van, bedrag: som(alle.filter((r) => r.d >= van && r.d < tot)) };
+  });
+  const hoogste = Math.max(1, ...reeks.map((w) => w.bedrag));
+  const perWinkel = WINKEL_VOLGORDE.map((w) => [w, som(ditJaar.filter((r) => r.winkel === w))]).filter(([, b]) => b >= 0.01);
+  const top = Object.values(ditJaar.reduce((m, r) => { if (r.b > 0) { const k = r.tekst.toLowerCase(); m[k] = m[k] || { tekst: r.tekst, b: 0, n: 0 }; m[k].b += r.b; m[k].n++; } return m; }, {}))
+    .sort((a, b) => b.b - a.b).slice(0, 5);
+  // Rekenen met dit jaar: wat het oplevert als jullie zo doorgaan.
+  const dagen = Math.max(7, (nu - jaarBegin) / 864e5);
+  const perJaar = som(ditJaar) / dagen * 365;
+
+  scherm.innerHTML = `<div class="kop"><h1>Bespaard</h1></div>
+    <div class="kaart vol bespaarblok">
+      <div><small>Deze week</small><b>${euro(som(dezeWeek))}</b></div>
+      <div><small>Deze maand</small><b>${euro(som(dezeMaand))}</b></div>
+      <div><small>Dit jaar</small><b>${euro(som(ditJaar))}</b></div>
+    </div>
+    ${ditJaar.length ? `<p class="klein uitleg">Zo doorgaan levert ca. <b>${euro(perJaar)}</b> per jaar op.</p>` : ''}
+    <h2 class="groepkop">Per week</h2>
+    <div class="kaart vol staven" role="img" aria-label="Besparing per week, de laatste ${weken} weken">
+      ${reeks.map((w) => `<div class="staaf"><span class="bedrag">${w.bedrag >= 0.5 ? Math.round(w.bedrag) : ''}</span><span class="staafbalk" style="height:${Math.round((w.bedrag / hoogste) * 100)}%"></span><small>wk ${weekNummer(w.van)}</small></div>`).join('')}
+    </div>
+    ${perWinkel.length ? `<h2 class="groepkop">Per winkel dit jaar</h2><div class="kaart">${perWinkel.map(([w, b]) => `<div class="product"><span class="tekst"><b>${WINKEL_LANG[w]}</b></span><span class="prijs"><b>${euro(b)}</b></span></div>`).join('')}</div>` : ''}
+    ${top.length ? `<h2 class="groepkop">Meeste voordeel dit jaar</h2><div class="kaart">${top.map((t) => `<div class="product"><span class="tekst"><b>${esc(t.tekst)}</b><small>${t.n}× gekocht met korting</small></span><span class="prijs"><b>${euro(t.b)}</b></span></div>`).join('')}</div>` : ''}
+    ${!ditJaar.length ? '<p class="leegte">Nog niets afgevinkt. Vink in de winkel af wat je koopt: dan zie je hier wat jullie besparen.</p>' : ''}
+    <p class="klein uitleg">Telt alleen wat jullie hebben afgevinkt, vergeleken met jullie eigen normale prijs. Betaalde je iets anders? Pas de prijs aan via ⋯ in de lijst.${zonderPrijs ? ` ${zonderPrijs} ${zonderPrijs === 1 ? 'product heeft' : 'producten hebben'} geen normale prijs en ${zonderPrijs === 1 ? 'telt' : 'tellen'} niet mee.` : ''}</p>
+    ${oud ? `<p class="stand">Geen verbinding. Dit is de stand van ${tijdstip(oud)}.</p>` : ''}`;
 }
 
 /* ---------- Boodschappenlijst ---------- */
@@ -482,7 +642,8 @@ function itemVel(i) {
       <label class="veld">Aantal<input name="aantal" inputmode="numeric" value="${i.aantal}"></label>
       <label class="veld">Winkel<select name="winkel"><option value="">Geen winkel</option>${WINKEL_VOLGORDE.map((w) => `<option value="${w}" ${i.winkel === w ? 'selected' : ''}>${WINKEL_LANG[w]}</option>`).join('')}</select></label>
     </div>
-    ${i.actie_tekst ? `<p class="hint">Actie: ${esc(i.actie_tekst)}${i.prijs !== null ? ` · ${euro(i.prijs)} per stuk` : ''}. Kies je een andere winkel, dan geldt de actie daar niet.</p>` : ''}
+    <label class="veld">Prijs per stuk<input name="prijs" inputmode="decimal" value="${i.prijs === null || i.prijs === undefined ? '' : String(i.prijs).replace('.', ',')}"><small>Wat je echt betaalt. Telt mee in Bespaard${i.normaal_prijs !== null && i.normaal_prijs !== undefined ? ` (normaal ${euro(i.normaal_prijs)})` : ''}.</small></label>
+    ${i.actie_tekst ? `<p class="hint">Actie: ${esc(i.actie_tekst)}. Kies je een andere winkel, dan geldt de actie daar niet.</p>` : ''}
     <p class="foutregel" role="alert"></p>
     <div class="knoppen"><button type="button" class="knop licht" data-doe="sluit">Annuleren</button><button class="knop">Opslaan</button></div>
     <button type="button" class="knop gevaar breed" data-doe="itemwis" style="margin-top:12px">Van de lijst halen</button>
@@ -498,11 +659,16 @@ function bewaarItem(f) {
   const aantal = leesGetal(f.aantal.value);
   if (!(Number.isInteger(aantal) && aantal >= 1 && aantal <= 99)) { f.aantal.focus(); throw new Error('Aantal: een heel getal van 1 tot 99.'); }
   const winkel = f.winkel.value || null;
+  const prijs = leesGetal(f.prijs.value);
+  if (prijs !== null && !(prijs >= 0 && prijs < 1000)) { f.prijs.focus(); throw new Error('Prijs: een bedrag, bijvoorbeeld 1,99.'); }
   const velden = { tekst, aantal, winkel };
+  const prijsGewijzigd = (prijs === null ? null : Math.round(prijs * 100) / 100) !== (i.prijs === null || i.prijs === undefined ? null : Number(i.prijs));
+  if (prijsGewijzigd) velden.prijs = prijs === null ? null : Math.round(prijs * 100) / 100;
   // Andere winkel: de actie hoort bij de oude winkel, dus normale prijs.
   if (winkel !== i.winkel && i.aanbieding) {
     const p = producten.find((x) => x.id === i.product_id);
     Object.assign(velden, { aanbieding: null, actie_tekst: null, prijs: p && p.normale_prijs !== null ? Number(p.normale_prijs) : null, normaal_prijs: p && p.normale_prijs !== null ? Number(p.normale_prijs) : null });
+    if (prijsGewijzigd) velden.prijs = prijs === null ? null : Math.round(prijs * 100) / 100;
   }
   lijstWijzig({ soort: 'wijzig', id: i.id, velden });
 }
@@ -703,6 +869,8 @@ async function instellingenScherm() {
   scherm.innerHTML = `<div class="kop"><h1>Instellingen</h1><a class="knop licht" href="#/">Terug</a></div>
     <section class="kaart vol"><h2>Weergave</h2><p class="klein">Automatisch volgt de instelling van je telefoon.</p>
       <div class="themakeuze" role="group" aria-label="Weergave">${[['', 'Automatisch'], ['licht', 'Licht'], ['donker', 'Donker']].map(([k, l]) => `<button type="button" data-thema="${k}" aria-pressed="${(lees('thema') || '') === k}">${l}</button>`).join('')}</div></section>
+    <section class="kaart vol"><h2>Klantenkaarten</h2><p class="klein">Acties die alleen met een kaart gelden, tellen alleen mee als jullie die kaart hebben. Geldt voor jullie allebei.</p>
+      ${[['Bonuskaart', 'AH Bonuskaart'], ['Jumbo', 'Jumbo Extra\'s']].map(([k, l]) => `<label class="vink"><input type="checkbox" data-kaart="${k}" ${kaarten.includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}</section>
     <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
       <button class="knop licht" data-doe="uitloggen">Uitloggen</button></section>
     ${installeer ? '<button class="knop breed" data-doe="installeer">Zet Koopje op je telefoon</button>' : ''}
@@ -730,12 +898,13 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, instellingen: instellingenScherm };
+const PAGINAS = { '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
 const TABS = [
   ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
   ['lijst', 'Lijst', '<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
   ['producten', 'Producten', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
-  ['koppelen', 'Koppelen', '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>']
+  ['koppelen', 'Koppelen', '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'],
+  ['bespaard', 'Bespaard', '<circle cx="12" cy="12" r="8.5"/><path d="M14.8 8.6a3.6 3.6 0 1 0 0 6.8M7.5 11h5.5M7.5 13.4h5"/>']
 ];
 function zetTabs() {
   const pagina = scherm.dataset.pagina || '';
@@ -799,6 +968,7 @@ async function verwerkFormulier(f) {
       return start();
     }
     if (f.dataset.form === 'product') await bewaarProduct(f);
+    if (f.dataset.form === 'eigen') await bewaarEigen(f);
     vel.close();
     meld('Opgeslagen');
     route();
@@ -825,12 +995,22 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
       const i = lijst.find((x) => x.id === el.dataset.vink);
       if (i) lijstWijzig({ soort: 'wijzig', id: i.id, velden: { afgevinkt: !i.afgevinkt } });
+      return;
+    }
+    if (el.dataset.eigen) { e.preventDefault(); return eigenVel(el.dataset.eigen === 'nieuw' ? null : eigenActies.find((x) => x.id === el.dataset.eigen)); }
+    if (el.dataset.kaart) {
+      const k = el.dataset.kaart;
+      const nieuw = el.checked ? [...new Set([...kaarten, k])] : kaarten.filter((x) => x !== k);
+      try {
+        await api.bewaarRij('kp_instellingen', { sleutel: 'kaarten', waarde: nieuw, gewijzigd_op: new Date().toISOString() }, 'sleutel');
+        kaarten = nieuw; bewaar('kaarten', kaarten); meld('Opgeslagen');
+      } catch (err) { el.checked = !el.checked; throw err; }
       return;
     }
     if (el.dataset.item) { const i = lijst.find((x) => x.id === el.dataset.item); if (i) itemVel(i); return; }
@@ -881,6 +1061,13 @@ document.addEventListener('click', async (e) => {
       if (ids.length) lijstWijzig({ soort: 'klaar', ids });
       return meld('Opgeruimd. De besparing blijft bewaard.');
     }
+    if (doe === 'eigenwis') {
+      const id = el.closest('form').dataset.id;
+      await api.verwijder('kp_eigen_acties', 'id=eq.' + id);
+      eigenActies = eigenActies.filter((x) => x.id !== id); bewaar('eigenActies', eigenActies);
+      vel.close(); meld('Verwijderd');
+      return route();
+    }
     if (doe === 'itemwis') {
       const id = el.closest('form').dataset.id;
       vel.close();
@@ -897,7 +1084,7 @@ document.addEventListener('click', async (e) => {
       live.stop();
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = [];
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = [];
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }
@@ -933,7 +1120,7 @@ vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen', 'lijst'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen', 'lijst', 'bespaard'].includes(scherm.dataset.pagina)) route();
 });
 // Weer bereik: wachtende wijzigingen versturen.
 window.addEventListener('online', () => { if (api.ingelogd() && wachtrij.length) verstuurWachtrij(); });
