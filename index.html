@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Koopje</title>
+  <meta name="description" content="Onze vaste boodschappen en waar ze deze week in de aanbieding zijn">
+  <meta name="author" content="Daniël Brandwijk">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#085041">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <script src="js/thema.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="balk">
+    <a class="merk" href="#/"><img src="icons/icon-192.png" alt="" width="32" height="32">Koopje</a>
+    <a class="knop-rond" id="naarInstellingen" href="#/instellingen" aria-label="Instellingen" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>
+    </a>
+  </header>
+  <main id="scherm" tabindex="-1"></main>
+  <nav class="tabs" id="tabs" aria-label="Hoofdmenu" hidden></nav>
+  <dialog class="vel" id="vel" aria-labelledby="velKop"></dialog>
+  <div id="melding" class="melding" role="status" aria-live="polite"></div>
+</body>
+</html>
