@@ -41,3 +41,9 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
   - samenvatting: op het gekozen uur, alleen met nieuwe aanbiedingen.
 - `stuurAan(gebruiker, melding)` in die functie is ook bedoeld voor Kinderkleding.
 - Uitloggen zet de meldingen op die telefoon uit.
+
+## Kinderkleding (K1)
+- Schakelaar Supermarkt | Kinderkleding bovenin (`#onderdelen`). Koopje onthoudt het laatst gebruikte onderdeel (`koopje.onderdeel`) en opent daar.
+- `kk_kinderen`: voornaam, kledingmaat (50-176), schoenmaat (halve maten mag), voorkeuren, `kleding_sinds`/`schoen_sinds`. Elke nieuwe maat komt via een trigger in `kk_maatlog`.
+- Maatcontrole na 6 maanden (kleding) of 4 maanden (schoenen) dezelfde maat: in de app, en met een melding via `koopje-melden` op het uur van de eigen samenvatting.
+- Code: `js/kinderen.js`.

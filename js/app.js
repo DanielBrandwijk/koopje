@@ -2,11 +2,14 @@
 import * as api from './api.js';
 import * as live from './live.js';
 import * as meldingen from './meldingen.js';
+import * as kk from './kinderen.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
 const tabs = document.getElementById('tabs');
 const naarInstellingen = document.getElementById('naarInstellingen');
+const onderdelen = document.getElementById('onderdelen');
+const kkCtx = { scherm, get vel() { return vel; }, nr: () => schermNr };
 const vel = document.getElementById('vel');
 
 let producten = lees('producten', []);
@@ -917,6 +920,7 @@ async function instellingenScherm() {
 function buitenScherm(html) {
   tabs.hidden = true;
   naarInstellingen.hidden = true;
+  onderdelen.hidden = true;
   scherm.innerHTML = `<div class="welkom"><img src="icons/icon-192.png" alt="" width="88" height="88">${html}</div>`;
 }
 function inlogScherm(fout = '') {
@@ -934,7 +938,7 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
+const PAGINAS = { kinderen: () => kk.scherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
 const TABS = [
   ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
   ['lijst', 'Lijst', '<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
@@ -942,8 +946,23 @@ const TABS = [
   ['koppelen', 'Koppelen', '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'],
   ['bespaard', 'Bespaard', '<circle cx="12" cy="12" r="8.5"/><path d="M14.8 8.6a3.6 3.6 0 1 0 0 6.8M7.5 11h5.5M7.5 13.4h5"/>']
 ];
+// Bovenin: Supermarkt | Kinderkleding. Onthoudt het laatst gebruikte onderdeel.
+const KK_PAGINAS = ['kinderen'];
+function zetOnderdeel(pagina) {
+  if (pagina !== 'instellingen') bewaar('onderdeel', KK_PAGINAS.includes(pagina) ? 'kk' : 'super');
+  const kkAan = KK_PAGINAS.includes(pagina);
+  const n = kk.herinneringen().length;
+  onderdelen.hidden = pagina === 'instellingen';
+  onderdelen.innerHTML = `<a href="#/" ${!kkAan && pagina !== 'instellingen' ? 'aria-current="page"' : ''}>Supermarkt</a>
+    <a href="#/kinderen" ${kkAan ? 'aria-current="page"' : ''}>Kinderkleding${n ? ` <span class="teller" aria-label="${n} maatcontrole">${n}</span>` : ''}</a>`;
+}
+
 function zetTabs() {
   const pagina = scherm.dataset.pagina || '';
+  zetOnderdeel(pagina);
+  // Kinderkleding heeft (nog) één scherm: dan geen tabs onderin.
+  if (KK_PAGINAS.includes(pagina)) { tabs.hidden = true; return; }
+  tabs.hidden = pagina === 'instellingen';
   const n = aantalVoorstellen();
   const open = openItems().length;
   const teller = (k) => (k === 'koppelen' && n ? ` <span class="teller" aria-label="${n} nieuw">${n}</span>`
@@ -958,7 +977,6 @@ async function route() {
   if (!api.ingelogd()) return inlogScherm();
   const [pagina = ''] = location.hash.replace(/^#\/?/, '').split('/');
   scherm.dataset.pagina = pagina;
-  tabs.hidden = pagina === 'instellingen';
   naarInstellingen.hidden = pagina === 'instellingen';
   zetTabs();
   try {
@@ -988,6 +1006,8 @@ async function start() {
   live.start(opLiveWijziging);
   meldingen.herstel();
   if (wachtrij.length) verstuurWachtrij();
+  // Openen waar je laatst was.
+  if (!location.hash.replace(/^#\/?/, '') && lees('onderdeel') === 'kk') history.replaceState(null, '', '#/kinderen');
   await route();
 }
 
@@ -1030,6 +1050,13 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   // Lijst: direct lokaal, zonder te wachten op de verbinding.
   if (f.dataset.form === 'lijstnieuw') { voegTekstToe(f.tekst.value); f.tekst.value = ''; f.tekst.focus(); return; }
+  if (f.dataset.form === 'kind') {
+    const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
+    kk.bewaarKind(f).then(() => { vel.close(); meld('Opgeslagen'); route(); })
+      .catch((err) => { if (err.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); } f.querySelector('.foutregel').textContent = err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message; })
+      .finally(() => { knop.disabled = false; });
+    return;
+  }
   if (f.dataset.form === 'item') {
     try { bewaarItem(f); vel.close(); } catch (err) { f.querySelector('.foutregel').textContent = err.message; }
     return;
@@ -1038,7 +1065,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
@@ -1046,6 +1073,7 @@ document.addEventListener('click', async (e) => {
       if (i) lijstWijzig({ soort: 'wijzig', id: i.id, velden: { afgevinkt: !i.afgevinkt } });
       return;
     }
+    if (el.dataset.kk) { if (await kk.klik(el, kkCtx)) await route(); return; }
     if (el.dataset.eigen) { e.preventDefault(); return eigenVel(el.dataset.eigen === 'nieuw' ? null : eigenActies.find((x) => x.id === el.dataset.eigen)); }
     if (el.dataset.kaart) {
       const k = el.dataset.kaart;
@@ -1142,7 +1170,7 @@ document.addEventListener('click', async (e) => {
       try { await meldingen.uitzetten(); } catch (e) { /* zonder bereik: de server ruimt het later op */ }
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = [];
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis();
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }
@@ -1178,7 +1206,7 @@ vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen', 'lijst', 'bespaard'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen', 'lijst', 'bespaard', 'kinderen'].includes(scherm.dataset.pagina)) route();
 });
 // Weer bereik: wachtende wijzigingen versturen.
 window.addEventListener('online', () => { if (api.ingelogd() && wachtrij.length) verstuurWachtrij(); });

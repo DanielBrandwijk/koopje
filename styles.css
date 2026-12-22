@@ -200,3 +200,19 @@ button.product { width: 100%; font: inherit; color: inherit; text-align: left; b
 .staaf small { font-size: .7rem; color: var(--zacht); white-space: nowrap; }
 
 .tussenkop { margin: 16px 0 2px; font-size: 1rem; }
+
+/* Kinderkleding: schakelaar en kinderprofielen */
+.balk { flex-wrap: wrap; row-gap: 8px; }
+.onderdelen { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, .12); }
+.onderdelen a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--opbalk); text-decoration: none; font-weight: 600; font-size: .95rem; }
+.onderdelen a[aria-current] { background: var(--opbalk); color: var(--balk); }
+.kind .kop { margin-bottom: 8px; }
+.kind .kop h2 { margin: 0; }
+.maten { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.maat { display: grid; gap: 2px; align-content: start; padding: 10px 12px; border-radius: 12px; background: var(--achter); }
+.maat small { color: var(--zacht); font-size: .8rem; }
+.maat b { font-size: 1.25rem; }
+.maat .knop { margin-top: 6px; min-height: 40px; }
+.herinnering { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--let); }
+.herinnering p { margin: 0; }
+.voorkeuren { margin: 10px 0 0; }

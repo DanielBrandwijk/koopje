@@ -1,6 +1,7 @@
 // Koopje: pushmeldingen. De database start dit elk uur (sleutel in vault).
 // Per persoon: een dagelijkse samenvatting op het gekozen uur (alleen als er iets nieuws is),
 // en meteen een melding als iets (of alleen een favoriet) onder de koopprijs komt (alleen overdag).
+// Kinderkleding: op hetzelfde uur een maatcontrole (6 maanden kleding, 4 maanden schoenen dezelfde maat).
 // Een ingelogd lid kan met {test:true} een testmelding naar de eigen telefoons sturen.
 // De verzendfunctie stuurAan() is ook bedoeld voor het onderdeel Kinderkleding.
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -63,6 +64,23 @@ async function aanbiedingen(db: SupabaseClient, datum: string) {
     .sort((x, y) => (Number(y.a.onder_koopprijs) - Number(x.a.onder_koopprijs)) || ((y.a.korting_pct ?? 0) - (x.a.korting_pct ?? 0)));
 }
 
+const MAANDEN: Record<string, number> = { kleding: 6, schoen: 4 };
+function maandenSinds(d: string, datum: string) {
+  const [ay, am, ad] = d.split("-").map(Number), [by, bm, bd] = datum.split("-").map(Number);
+  return (by - ay) * 12 + (bm - am) - (bd < ad ? 1 : 0);
+}
+async function maatControles(db: SupabaseClient, datum: string) {
+  const { data } = await db.from("kk_kinderen").select("id,naam,kledingmaat,schoenmaat,kleding_sinds,schoen_sinds");
+  const uit: { sleutel: string; tekst: string }[] = [];
+  for (const k of data ?? []) {
+    if (k.kledingmaat && maandenSinds(k.kleding_sinds, datum) >= MAANDEN.kleding)
+      uit.push({ sleutel: `maat:${k.id}:kleding:${k.kleding_sinds}`, tekst: `Past maat ${k.kledingmaat} van ${k.naam} nog?` });
+    if (k.schoenmaat && maandenSinds(k.schoen_sinds, datum) >= MAANDEN.schoen)
+      uit.push({ sleutel: `maat:${k.id}:schoen:${k.schoen_sinds}`, tekst: `Past schoenmaat ${String(Number(k.schoenmaat)).replace(".", ",")} van ${k.naam} nog?` });
+  }
+  return uit;
+}
+
 const regel = ({ a, p }: { a: Record<string, any>; p: Record<string, any> }) =>
   `${p.naam}: ${WINKEL[a.winkel]} ${euro(Number(a.per_stuk))}${a.aantal_nodig > 1 ? ` (bij ${a.aantal_nodig})` : ""}`;
 
@@ -74,7 +92,7 @@ async function ronde(db: SupabaseClient, forceer = false) {
   ]);
   const mensen = [...new Set((subs ?? []).map((s) => s.gebruiker))];
   if (!mensen.length) return { uur, mensen: 0 };
-  const lijst = await aanbiedingen(db, datum);
+  const [lijst, controles] = await Promise.all([aanbiedingen(db, datum), maatControles(db, datum)]);
   const verslag: Record<string, unknown>[] = [];
   for (const g of mensen) {
     const v = (voork ?? []).find((x) => x.gebruiker === g) ?? { samenvatting: true, uur: 19, direct: "alles" };
@@ -111,10 +129,22 @@ async function ronde(db: SupabaseClient, forceer = false) {
       nieuw.push({ gebruiker: g, sleutel: "dag:" + datum });
       lijst.forEach((r) => { if (!al.has("gezien:" + r.a.aanbieding)) nieuw.push({ gebruiker: g, sleutel: "gezien:" + r.a.aanbieding }); });
     }
+    // Maatcontrole kinderen: op het eigen uur, elke controle één keer.
+    if (forceer || uur === v.uur) {
+      const open = controles.filter((c) => !al.has(c.sleutel));
+      if (open.length) {
+        uit.maat = await stuurAan(db, g, {
+          titel: open.length === 1 ? open[0].tekst : `${open.length} maten om te controleren`,
+          tekst: open.length === 1 ? "Tik om de maat bij te werken of te bevestigen." : open.map((c) => c.tekst).join("\n"),
+          url: "#/kinderen", tag: "koopje-maat",
+        });
+        open.forEach((c) => nieuw.push({ gebruiker: g, sleutel: c.sleutel }));
+      }
+    }
     if (nieuw.length) await db.from("kp_gemeld").upsert(nieuw, { onConflict: "gebruiker,sleutel", ignoreDuplicates: true });
     verslag.push(uit);
   }
-  return { uur, datum, aanbiedingen: lijst.length, verslag };
+  return { uur, datum, aanbiedingen: lijst.length, controles: controles.length, verslag };
 }
 
 Deno.serve(async (req) => {
