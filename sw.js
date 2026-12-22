@@ -1,9 +1,9 @@
 // Zorgt dat de app installeerbaar is en ook zonder internet opent.
-const CACHE = 'koopje-v5';
+const CACHE = 'koopje-v6';
 const BESTANDEN = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
-  './js/app.js', './js/api.js', './js/hulp.js', './js/thema.js', './js/live.js',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'
+  './js/app.js', './js/api.js', './js/hulp.js', './js/thema.js', './js/live.js', './js/meldingen.js',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/badge-96.png'
 ];
 
 self.addEventListener('install', (e) => {
@@ -34,5 +34,28 @@ self.addEventListener('fetch', (e) => {
     return (await cache.match(req, { ignoreSearch: true }))
       || (req.mode === 'navigate' ? await cache.match('./index.html') : null)
       || net;
+  })());
+});
+
+// Pushmelding van de server tonen, ook als de app dicht is.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { tekst: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titel || 'Koopje', {
+    body: d.tekst || '', tag: d.tag || 'koopje', lang: 'nl',
+    icon: './icons/icon-192.png', badge: './icons/badge-96.png',
+    data: { url: d.url || '#/' }
+  }));
+});
+
+// Tikken op de melding: Koopje openen op de juiste plek.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const doel = new URL('./' + (e.notification.data?.url || '#/'), self.registration.scope).href;
+  e.waitUntil((async () => {
+    const vensters = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = vensters.find((v) => v.url.startsWith(self.registration.scope));
+    if (open) { await open.focus(); try { await open.navigate(doel); } catch (err) { /* niet gekoppeld: alleen naar voren */ } return; }
+    await self.clients.openWindow(doel);
   })());
 });

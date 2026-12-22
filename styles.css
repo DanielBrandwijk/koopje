@@ -198,3 +198,5 @@ button.product { width: 100%; font: inherit; color: inherit; text-align: left; b
 .staaf:last-child .staafbalk { background: var(--accent); }
 .staaf .bedrag { font-size: .75rem; font-weight: 700; }
 .staaf small { font-size: .7rem; color: var(--zacht); white-space: nowrap; }
+
+.tussenkop { margin: 16px 0 2px; font-size: 1rem; }

@@ -1,0 +1,154 @@
+// Koopje: pushmeldingen. De database start dit elk uur (sleutel in vault).
+// Per persoon: een dagelijkse samenvatting op het gekozen uur (alleen als er iets nieuws is),
+// en meteen een melding als iets (of alleen een favoriet) onder de koopprijs komt (alleen overdag).
+// Een ingelogd lid kan met {test:true} een testmelding naar de eigen telefoons sturen.
+// De verzendfunctie stuurAan() is ook bedoeld voor het onderdeel Kinderkleding.
+import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
+
+const URL_ = Deno.env.get("SUPABASE_URL")!;
+const VAPID_PUBLIEK = "BIQOX0BJhUVQ9KvEX4oEKiacBAYV23f11OTYmfLBk-kO-m3gbki4f0oEgW-WlQKk4_AAm_FxOHLv8ts8wY-TfcU";
+const APP = "https://danielbrandwijk.github.io/koopje/";
+const WINKEL: Record<string, string> = { albert_heijn: "AH", jumbo: "Jumbo", dirk: "Dirk", aldi: "Aldi" };
+const euro = (n: number) => "€ " + n.toFixed(2).replace(".", ",");
+
+type Melding = { titel: string; tekst: string; url: string; tag: string };
+
+function nlNu() {
+  const d = new Date();
+  const uur = Number(new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", hour: "numeric", hourCycle: "h23" }).format(d));
+  const datum = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" }).format(d);
+  return { uur, datum };
+}
+
+async function stuurAan(db: SupabaseClient, gebruiker: string, m: Melding) {
+  const { data: subs } = await db.from("kp_push").select("endpoint,p256dh,auth,fouten").eq("gebruiker", gebruiker);
+  let gelukt = 0;
+  for (const s of subs ?? []) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(m), { TTL: 6 * 3600, urgency: "normal", topic: m.tag.slice(0, 32).replace(/[^A-Za-z0-9_-]/g, "") });
+      gelukt++;
+      await db.from("kp_push").update({ laatst_gelukt: new Date().toISOString(), fouten: 0 }).eq("endpoint", s.endpoint);
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode ?? 0;
+      // Weg of te vaak mislukt: abonnement opruimen.
+      if (code === 404 || code === 410 || s.fouten >= 9) await db.from("kp_push").delete().eq("endpoint", s.endpoint);
+      else await db.from("kp_push").update({ fouten: s.fouten + 1 }).eq("endpoint", s.endpoint);
+      console.log("push mislukt", code, String(e).slice(0, 200));
+    }
+  }
+  return gelukt;
+}
+
+// Beste lopende aanbieding per product, met voordeel; volgens de klantenkaarten.
+async function aanbiedingen(db: SupabaseClient, datum: string) {
+  const [{ data: kand, error }, { data: prod }, { data: inst }] = await Promise.all([
+    db.rpc("kp_kandidaten", { alleen_goed: true }),
+    db.from("kp_producten").select("id,naam,variant,favoriet,actief"),
+    db.from("kp_instellingen").select("waarde").eq("sleutel", "kaarten").maybeSingle(),
+  ]);
+  if (error) throw error;
+  const kaarten: string[] = Array.isArray(inst?.waarde) ? inst!.waarde : ["Bonuskaart", "Jumbo"];
+  const kaartOk = (a: { kaart: string | null }) => !a.kaart || kaarten.some((k) => a.kaart!.toLowerCase().includes(k.toLowerCase()));
+  const producten = new Map((prod ?? []).filter((p) => p.actief).map((p) => [p.id, p]));
+  const beste = new Map<string, Record<string, any>>();
+  for (const a of (kand ?? []) as Record<string, any>[]) {
+    if (a.keuze !== "goed" || !producten.has(a.product_id) || !kaartOk(a)) continue;
+    if (a.status !== "active" || (a.geldig_van && a.geldig_van > datum)) continue;
+    if (a.korting_pct !== null && a.korting_pct <= 0) continue;
+    const huidig = beste.get(a.product_id);
+    if (!huidig || (a.per_eenheid ?? 1e9) < (huidig.per_eenheid ?? 1e9)) beste.set(a.product_id, a);
+  }
+  return [...beste.values()].map((a) => ({ a, p: producten.get(a.product_id)! }))
+    .sort((x, y) => (Number(y.a.onder_koopprijs) - Number(x.a.onder_koopprijs)) || ((y.a.korting_pct ?? 0) - (x.a.korting_pct ?? 0)));
+}
+
+const regel = ({ a, p }: { a: Record<string, any>; p: Record<string, any> }) =>
+  `${p.naam}: ${WINKEL[a.winkel]} ${euro(Number(a.per_stuk))}${a.aantal_nodig > 1 ? ` (bij ${a.aantal_nodig})` : ""}`;
+
+async function ronde(db: SupabaseClient, forceer = false) {
+  const { uur, datum } = nlNu();
+  const [{ data: subs }, { data: voork }] = await Promise.all([
+    db.from("kp_push").select("gebruiker"),
+    db.from("kp_meldvoorkeur").select("*"),
+  ]);
+  const mensen = [...new Set((subs ?? []).map((s) => s.gebruiker))];
+  if (!mensen.length) return { uur, mensen: 0 };
+  const lijst = await aanbiedingen(db, datum);
+  const verslag: Record<string, unknown>[] = [];
+  for (const g of mensen) {
+    const v = (voork ?? []).find((x) => x.gebruiker === g) ?? { samenvatting: true, uur: 19, direct: "alles" };
+    const { data: gemeld } = await db.from("kp_gemeld").select("sleutel").eq("gebruiker", g);
+    const al = new Set((gemeld ?? []).map((r) => r.sleutel));
+    const nieuw: { gebruiker: string; sleutel: string }[] = [];
+    const uit: Record<string, unknown> = { g: g.slice(0, 8) };
+
+    // Meteen: onder koopprijs (alles of alleen favorieten), 8:00 tot 21:59.
+    if (v.direct !== "uit" && (forceer || (uur >= 8 && uur <= 21))) {
+      const fav = lijst.filter((r) => (v.direct === "alles" || r.p.favoriet) && r.a.onder_koopprijs && !al.has("direct:" + r.a.aanbieding));
+      if (fav.length) {
+        const m: Melding = fav.length === 1
+          ? { titel: `Koopje! ${fav[0].p.naam}`, tekst: `${regel(fav[0])}${fav[0].a.actie_tekst ? " · " + fav[0].a.actie_tekst : ""}. Onder jullie koopprijs.`, url: "#/", tag: "koopje-direct" }
+          : { titel: `Koopje! ${fav.length} producten onder koopprijs`, tekst: fav.slice(0, 4).map(regel).join("\n"), url: "#/", tag: "koopje-direct" };
+        uit.direct = await stuurAan(db, g, m);
+        fav.forEach((r) => nieuw.push({ gebruiker: g, sleutel: "direct:" + r.a.aanbieding }));
+      }
+    }
+
+    // Dagelijkse samenvatting op het gekozen uur, alleen met iets nieuws.
+    if (v.samenvatting && (forceer || uur === v.uur) && !al.has("dag:" + datum)) {
+      const nieuwe = lijst.filter((r) => !al.has("gezien:" + r.a.aanbieding));
+      if (nieuwe.length) {
+        const onder = lijst.filter((r) => r.a.onder_koopprijs).length;
+        const m: Melding = {
+          titel: `${nieuwe.length} ${nieuwe.length === 1 ? "nieuwe aanbieding" : "nieuwe aanbiedingen"} voor jullie`,
+          tekst: nieuwe.slice(0, 4).map(regel).join("\n") + (nieuwe.length > 4 ? `\nen nog ${nieuwe.length - 4}` : "") +
+            `\nIn totaal ${lijst.length} in de aanbieding${onder ? `, ${onder} onder koopprijs` : ""}.`,
+          url: "#/", tag: "koopje-dag",
+        };
+        uit.dag = await stuurAan(db, g, m);
+      }
+      nieuw.push({ gebruiker: g, sleutel: "dag:" + datum });
+      lijst.forEach((r) => { if (!al.has("gezien:" + r.a.aanbieding)) nieuw.push({ gebruiker: g, sleutel: "gezien:" + r.a.aanbieding }); });
+    }
+    if (nieuw.length) await db.from("kp_gemeld").upsert(nieuw, { onConflict: "gebruiker,sleutel", ignoreDuplicates: true });
+    verslag.push(uit);
+  }
+  return { uur, datum, aanbiedingen: lijst.length, verslag };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors() });
+  const db = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const { data: prive } = await db.rpc("kp_vapid");
+  webpush.setVapidDetails(APP, VAPID_PUBLIEK, prive as string);
+
+  const sleutel = req.headers.get("x-koopje-sleutel");
+  if (sleutel) {
+    const { data: ok } = await db.rpc("kp_ophaal_sleutel_ok", { p: sleutel });
+    if (!ok) return new Response("Geen toegang", { status: 401 });
+    try {
+      const body = await req.json().catch(() => ({}));
+      const r = await ronde(db, body?.forceer === true);
+      console.log(JSON.stringify(r));
+      return Response.json(r);
+    } catch (e) {
+      console.log("ronde mislukt", String(e));
+      return new Response("Fout", { status: 500 });
+    }
+  }
+
+  // Testmelding door een ingelogd lid.
+  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data: wie } = await db.auth.getUser(jwt);
+  if (!wie?.user) return new Response("Geen toegang", { status: 401, headers: cors() });
+  const alsLid = createClient(URL_, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false }, global: { headers: { Authorization: "Bearer " + jwt } } });
+  const { data: lid } = await alsLid.rpc("kp_ik_lid");
+  if (!lid) return new Response("Geen toegang", { status: 403, headers: cors() });
+  const n = await stuurAan(db, wie.user.id, { titel: "Koopje", tekst: "Testmelding: meldingen werken op deze telefoon.", url: "#/instellingen", tag: "koopje-test" });
+  return Response.json({ verstuurd: n }, { headers: cors() });
+});
+
+function cors() {
+  return { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+}

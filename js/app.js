@@ -1,6 +1,7 @@
 // Koopje: schermen en navigatie.
 import * as api from './api.js';
 import * as live from './live.js';
+import * as meldingen from './meldingen.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -865,8 +866,43 @@ async function bewaarProduct(f) {
 }
 
 /* ---------- Instellingen ---------- */
+const UREN = Array.from({ length: 16 }, (_, i) => i + 7);
+let voorkeur = lees('meldvoorkeur', { samenvatting: true, uur: 19, direct: 'alles' });
+async function meldBlok() {
+  if (!meldingen.kan()) return '<p class="klein">Deze browser kan geen meldingen ontvangen. Open Koopje in Chrome en zet hem op je telefoon.</p>';
+  const sub = await meldingen.huidig().catch(() => null);
+  const deze = sub
+    ? `<p class="klein"><span class="koop">● Aan op deze telefoon.</span> Je krijgt ze ook als Koopje dicht is.</p>
+       <div class="knoppen links"><button class="knop licht" data-doe="meldtest">Testmelding sturen</button><button class="knop licht" data-doe="melduit">Uitzetten op deze telefoon</button></div>`
+    : meldingen.geweigerd()
+      ? '<p class="klein">Meldingen zijn op deze telefoon geblokkeerd. Zet ze aan via de instellingen van je telefoon: Apps › Koopje (of Chrome) › Meldingen. Kom daarna hier terug.</p>'
+      : '<p class="klein">Nog uit op deze telefoon.</p><button class="knop" data-doe="meldaan">Meldingen aanzetten</button>';
+  return `${deze}
+    <h3 class="tussenkop">Wat wil jij krijgen?</h3><p class="klein">Dit stel je ieder voor jezelf in.</p>
+    <label class="vink"><input type="checkbox" data-meldvoorkeur="samenvatting" ${voorkeur.samenvatting ? 'checked' : ''}> Eén samenvatting per dag, alleen als er iets nieuws is</label>
+    <label class="veld">Tijdstip<select data-meldvoorkeur="uur">${UREN.map((u) => `<option value="${u}" ${voorkeur.uur === u ? 'selected' : ''}>${u}:00</option>`).join('')}</select></label>
+    <label class="veld">Meteen een melding bij onder koopprijs<select data-meldvoorkeur="direct">
+      ${[['alles', 'Alle producten'], ['favorieten', 'Alleen favorieten (★)'], ['uit', 'Nee']].map(([k, l]) => `<option value="${k}" ${voorkeur.direct === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <small>Tussen 8:00 en 22:00. Elke aanbieding meldt Koopje maar één keer.</small></label>`;
+}
+async function bewaarVoorkeur(el) {
+  const k = el.dataset.meldvoorkeur;
+  const nieuw = { ...voorkeur, [k]: k === 'samenvatting' ? el.checked : k === 'uur' ? Number(el.value) : el.value };
+  await api.bewaarRij('kp_meldvoorkeur', { gebruiker: api.mijnId(), samenvatting: nieuw.samenvatting, uur: nieuw.uur, direct: nieuw.direct, gewijzigd_op: new Date().toISOString() }, 'gebruiker');
+  voorkeur = nieuw; bewaar('meldvoorkeur', voorkeur);
+  meld('Opgeslagen');
+}
+
 async function instellingenScherm() {
+  const nr = schermNr;
+  try {
+    const [v] = await api.haal('kp_meldvoorkeur', 'select=samenvatting,uur,direct');
+    if (v) { voorkeur = v; bewaar('meldvoorkeur', voorkeur); }
+  } catch (e) { if (e.uitgelogd) throw e; }
+  const blok = await meldBlok();
+  if (nr !== schermNr) return;
   scherm.innerHTML = `<div class="kop"><h1>Instellingen</h1><a class="knop licht" href="#/">Terug</a></div>
+    <section class="kaart vol" id="meldBlok"><h2>Meldingen</h2>${blok}</section>
     <section class="kaart vol"><h2>Weergave</h2><p class="klein">Automatisch volgt de instelling van je telefoon.</p>
       <div class="themakeuze" role="group" aria-label="Weergave">${[['', 'Automatisch'], ['licht', 'Licht'], ['donker', 'Donker']].map(([k, l]) => `<button type="button" data-thema="${k}" aria-pressed="${(lees('thema') || '') === k}">${l}</button>`).join('')}</div></section>
     <section class="kaart vol"><h2>Klantenkaarten</h2><p class="klein">Acties die alleen met een kaart gelden, tellen alleen mee als jullie die kaart hebben. Geldt voor jullie allebei.</p>
@@ -950,6 +986,7 @@ async function start() {
   }
   if (!lid) return geenToegang();
   live.start(opLiveWijziging);
+  meldingen.herstel();
   if (wachtrij.length) verstuurWachtrij();
   await route();
 }
@@ -980,6 +1017,12 @@ async function verwerkFormulier(f) {
     knop.disabled = false;
   }
 }
+
+document.addEventListener('change', async (e) => {
+  const el = e.target.closest('[data-meldvoorkeur]');
+  if (!el) return;
+  try { await bewaarVoorkeur(el); } catch (err) { meld(err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message, true); instellingenScherm(); }
+});
 
 document.addEventListener('submit', (e) => {
   const f = e.target.closest('form[data-form]');
@@ -1079,9 +1122,24 @@ document.addEventListener('click', async (e) => {
       meld(n ? 'Bezig met ophalen. Kijk over een paar minuten opnieuw.' : 'Het ophalen loopt al, of alles is al bijgewerkt.');
       return;
     }
+    if (doe === 'meldaan' || doe === 'melduit') {
+      el.disabled = true;
+      try {
+        if (doe === 'meldaan') { await meldingen.aanzetten(); meld('Meldingen staan aan op deze telefoon'); }
+        else { await meldingen.uitzetten(); meld('Meldingen staan uit op deze telefoon'); }
+      } finally { el.disabled = false; }
+      return instellingenScherm();
+    }
+    if (doe === 'meldtest') {
+      el.disabled = true;
+      try { await meldingen.test(); meld('Testmelding verstuurd. Hij komt binnen een paar seconden binnen.'); } finally { el.disabled = false; }
+      return;
+    }
     if (doe === 'uitloggen') {
       if (wachtrij.length && !confirm(`Er ${wachtrij.length === 1 ? 'wacht nog 1 wijziging' : `wachten nog ${wachtrij.length} wijzigingen`} op bereik. Toch uitloggen? Die gaan dan verloren.`)) return;
       live.stop();
+      // Meldingen van dit account niet meer naar deze telefoon (iemand anders kan hier inloggen).
+      try { await meldingen.uitzetten(); } catch (e) { /* zonder bereik: de server ruimt het later op */ }
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
       producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = [];

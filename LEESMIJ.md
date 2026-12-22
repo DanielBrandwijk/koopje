@@ -32,3 +32,12 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Tab Bespaard: deze week, deze maand en dit jaar. Telt alleen afgevinkte regels in `kp_lijst`: (normaal_prijs − prijs) × aantal. Regels zonder prijs tellen niet mee. De prijs is aan te passen via ⋯ in de lijst.
 - Eigen acties (`kp_eigen_acties`), bijvoorbeeld uit de Bonusbox: onderaan Deze week. Ze werken in de app net als een folderactie (weekoverzicht, voorstellen in de lijst).
 - Klantenkaarten (`kp_instellingen`, sleutel `kaarten`, gedeeld): acties met een kaart tellen alleen mee als die kaart aan staat.
+
+## Meldingen
+- Webpush (VAPID). Openbare sleutel in `config.js`, de geheime in de vault (`koopje_vapid_prive`, alleen via `kp_vapid()` voor de server).
+- `kp_push`: één rij per telefoon (eigen rijen per persoon). `kp_meldvoorkeur`: per persoon samenvatting aan/uit + uur, en direct (`alles`/`favorieten`/`uit`). `kp_gemeld`: wat al gemeld is, na 60 dagen opgeruimd.
+- Edge function `koopje-melden`, elk uur om :05 gestart door pg_cron (`koopje.start_melden()`):
+  - direct: onder koopprijs, 8:00-21:59, elke aanbieding één keer;
+  - samenvatting: op het gekozen uur, alleen met nieuwe aanbiedingen.
+- `stuurAan(gebruiker, melding)` in die functie is ook bedoeld voor Kinderkleding.
+- Uitloggen zet de meldingen op die telefoon uit.
