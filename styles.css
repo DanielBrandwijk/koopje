@@ -161,5 +161,27 @@ fieldset.veld legend { padding: 0; margin-bottom: 6px; }
 .ingeklapt { margin-top: 10px; }
 .ingeklapt summary { font-size: .92rem; }
 
+/* Boodschappenlijst */
+.zoek .knop { min-width: 52px; padding: 0 14px; font-size: 1.4rem; }
+.live { color: var(--groen); font-weight: 600; }
+.teller.blauw { background: var(--blauw); }
+.item { display: flex; align-items: center; border-top: 1px solid var(--rand); }
+.kaart > .item:first-child { border-top: 0; }
+.vinkknop { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
+.vinkknop .tekst { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vinkknop b { font-weight: 600; }
+.vakje { flex: none; width: 26px; height: 26px; border: 2px solid var(--zacht); border-radius: 8px; display: grid; place-items: center; }
+.item.af .vakje { background: var(--groen); border-color: var(--groen); }
+.item.af .vakje::after { content: ""; width: 7px; height: 13px; margin-top: -3px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.item.af .tekst { opacity: .55; }
+.item.af .tekst b { text-decoration: line-through; }
+.meer { flex: none; width: 44px; height: 44px; margin-right: -10px; font-size: 1.3rem; color: var(--zacht); background: none; border: 0; cursor: pointer; }
+.voorstellen summary { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.voorstel { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--rand); }
+.voorstellen summary + .voorstel { margin-top: 8px; }
+.voorstel .tekst { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.klein-knop { min-height: 40px; padding: 4px 12px; font-size: .9rem; }
+.voorstel .knop:last-child { min-width: 44px; font-size: 1.2rem; }
+
 /* Zwevende knop */
 .plusknop { position: fixed; right: max(16px, calc(50% - 304px)); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 4; width: 60px; height: 60px; padding: 0; font-size: 2rem; line-height: 1; color: #fff; background: #085041; border: 0; border-radius: 18px; box-shadow: 0 4px 14px rgb(8 80 65 / .35); cursor: pointer; }

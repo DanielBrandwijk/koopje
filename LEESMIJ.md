@@ -21,3 +21,9 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 ## Deze week
 - Startscherm. Per product de goedkoopste goedgekeurde actie die nu loopt, gegroepeerd per winkel (AH eerst), met het verschil met AH: de AH-actie, of anders jullie normale prijs.
 - Acties die niet goedkoper zijn dan jullie normale prijs staan ingeklapt onderaan. Komende acties staan onder Binnenkort.
+
+## Boodschappenlijst
+- Tabel `kp_lijst`. Afvinken gaat live naar de andere telefoon via Supabase Realtime (`js/live.js`, websocket; bij een wijziging wordt de lijst opnieuw opgehaald).
+- Zonder bereik: wijzigingen gaan eerst in een wachtrij op de telefoon (localStorage) en worden verstuurd zodra er weer verbinding is.
+- Voorstellen bovenaan: deze week goedkoper dan normaal en nog niet op de lijst. 'Niet nodig' geldt alleen op die telefoon.
+- 'Afgevinkte opruimen' zet `klaar` aan: de regels blijven bewaard (met `prijs` en `normaal_prijs`) voor de besparing in stap 5.

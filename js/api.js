@@ -40,7 +40,8 @@ async function vraag(pad, { method = 'GET', body, bestand, headers = {}, token }
 }
 
 let vernieuwen = null;
-async function geldigToken() {
+export const adres = () => ({ url, key });
+export async function geldigToken() {
   if (!sessie) throw Object.assign(new Error('Log opnieuw in.'), { uitgelogd: true });
   if (sessie.tot - Date.now() > 60000) return sessie.token;
   vernieuwen ??= (async () => {

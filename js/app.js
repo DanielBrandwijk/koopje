@@ -1,5 +1,6 @@
 // Koopje: schermen en navigatie.
 import * as api from './api.js';
+import * as live from './live.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -284,6 +285,228 @@ async function weekScherm() {
     ${BRON}`;
 }
 
+/* ---------- Boodschappenlijst ---------- */
+// Werkt ook zonder bereik: wijzigingen gaan eerst lokaal en in een wachtrij, en worden verstuurd zodra het kan.
+let lijst = lees('lijst', []);
+let wachtrij = lees('wachtrij', []);
+let lijstWinkel = lees('lijstWinkel', 'alle');
+let genegeerd = lees('genegeerd', []); // aanbiedingen die je bij de voorstellen wegtikte (op deze telefoon)
+let versturen = null;
+let liveTimer = null;
+
+const CAT_VOLGORDE = Object.keys(CATEGORIEEN);
+const openItems = () => lijst.filter((i) => !i.afgevinkt);
+
+function pasToe(op) {
+  if (op.soort === 'nieuw') { if (!lijst.some((i) => i.id === op.rij.id)) lijst.push({ ...op.rij }); }
+  else if (op.soort === 'wijzig') { const i = lijst.find((x) => x.id === op.id); if (i) Object.assign(i, op.velden); }
+  else if (op.soort === 'wis' || op.soort === 'klaar') lijst = lijst.filter((x) => x.id !== op.id && !(op.ids || []).includes(x.id));
+}
+
+function lijstWijzig(op) {
+  pasToe(op);
+  wachtrij.push(op);
+  bewaar('lijst', lijst);
+  bewaar('wachtrij', wachtrij);
+  tekenLijstInhoud();
+  zetTabs();
+  verstuurWachtrij();
+}
+
+async function stuurOp(op) {
+  if (op.soort === 'nieuw') return api.bewaarRij('kp_lijst', op.rij, 'id');
+  if (op.soort === 'wijzig') return api.wijzig('kp_lijst', 'id=eq.' + op.id, op.velden);
+  if (op.soort === 'wis') return api.verwijderStil('kp_lijst', 'id=in.(' + [op.id, ...(op.ids || [])].filter(Boolean).join(',') + ')');
+  if (op.soort === 'klaar') return api.wijzig('kp_lijst', 'id=in.(' + op.ids.join(',') + ')', { klaar: true });
+}
+
+function verstuurWachtrij() {
+  versturen ??= (async () => {
+    try {
+      while (wachtrij.length) {
+        try {
+          await stuurOp(wachtrij[0]);
+        } catch (e) {
+          if (e.offline || e.uitgelogd || e.status >= 500 || e.status === 429) throw e; // later opnieuw
+          console.warn('Wijziging overgeslagen', e); // bijvoorbeeld: de ander had het al verwijderd
+        }
+        wachtrij.shift();
+        bewaar('wachtrij', wachtrij);
+      }
+      await laadLijst();
+    } catch (e) { /* geen verbinding: blijft in de wachtrij */ }
+    finally {
+      versturen = null;
+      tekenLijstInhoud();
+      zetTabs();
+    }
+  })();
+  return versturen;
+}
+
+async function laadLijst() {
+  const rijen = await api.haal('kp_lijst', 'select=*&klaar=eq.false&order=gemaakt_op.asc');
+  lijst = rijen;
+  wachtrij.forEach(pasToe); // nog niet verstuurde wijzigingen blijven zichtbaar
+  bewaar('lijst', lijst);
+}
+
+// De ander wijzigde iets: even wachten (meerdere vinkjes achter elkaar) en dan opnieuw ophalen.
+function opLiveWijziging() {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(async () => {
+    if (wachtrij.length) return verstuurWachtrij();
+    try { await laadLijst(); } catch (e) { return; }
+    tekenLijstInhoud();
+    zetTabs();
+  }, 400);
+}
+
+// Wat dezelfde verpakking normaal zou kosten, voor de besparing later.
+function normaalVoorPak(a, p) {
+  if (a && a.vergelijk === 'eenheid' && a.normaal !== null && a.hoeveelheid) return Math.round(Number(a.normaal) * Number(a.hoeveelheid) * 100) / 100;
+  return p.normale_prijs !== null ? Number(p.normale_prijs) : null;
+}
+function nieuweRij(p, a, winkel) {
+  return {
+    id: crypto.randomUUID(),
+    product_id: p ? p.id : null,
+    tekst: p ? (p.naam + (p.variant ? ' ' + p.variant : '')).slice(0, 120) : '',
+    winkel: a ? a.winkel : winkel,
+    categorie: p ? p.categorie : 'overig',
+    aantal: a ? Math.max(1, Math.min(99, a.aantal_nodig || 1)) : 1,
+    aanbieding: a ? a.aanbieding : null,
+    actie_tekst: a && a.actie_tekst ? a.actie_tekst.slice(0, 100) : null,
+    prijs: a ? Math.round(Number(a.per_stuk) * 100) / 100 : p && p.normale_prijs !== null ? Number(p.normale_prijs) : null,
+    normaal_prijs: p ? normaalVoorPak(a, p) : null,
+    afgevinkt: false
+  };
+}
+
+function lijstVoorstellen() {
+  const opLijst = new Set(lijst.map((i) => i.product_id).filter(Boolean));
+  return weekGegevens()
+    .filter((r) => r.beste && (r.beste.korting_pct === null || r.beste.korting_pct > 0))
+    .filter((r) => !opLijst.has(r.p.id) && !genegeerd.includes(r.beste.aanbieding))
+    .sort((x, y) => (y.beste.onder_koopprijs - x.beste.onder_koopprijs) || ((y.beste.korting_pct ?? 0) - (x.beste.korting_pct ?? 0)));
+}
+
+function syncTekst() {
+  if (wachtrij.length) return `<span class="label let">${wachtrij.length} ${wachtrij.length === 1 ? 'wijziging wacht' : 'wijzigingen wachten'} op bereik</span>`;
+  return live.verbonden() ? '<span class="live">● live</span>' : '';
+}
+
+function itemRegel(i) {
+  const sub = [i.aantal > 1 ? `${i.aantal}×` : '', i.actie_tekst, i.prijs !== null && i.prijs !== undefined ? euro(i.prijs) + (i.aantal > 1 ? ' per stuk' : '') : ''].filter(Boolean).map(esc).join(' · ');
+  return `<div class="item${i.afgevinkt ? ' af' : ''}">
+    <button class="vinkknop" data-vink="${i.id}" aria-pressed="${i.afgevinkt}"><span class="vakje" aria-hidden="true"></span>
+      <span class="tekst"><b>${esc(i.tekst)}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>
+    <button class="meer" data-item="${i.id}" aria-label="${esc(i.tekst)} wijzigen">⋯</button>
+  </div>`;
+}
+
+function tekenLijstInhoud() {
+  const el = document.getElementById('lijstInhoud');
+  if (!el) return;
+  const stand = document.getElementById('syncStand');
+  if (stand) stand.innerHTML = syncTekst();
+  const telling = (w) => openItems().filter((i) => (w === 'geen' ? !i.winkel : i.winkel === w)).length;
+  document.querySelectorAll('[data-lijstwinkel]').forEach((b) => {
+    const w = b.dataset.lijstwinkel;
+    b.textContent = `${w === 'alle' ? 'Alle' : w === 'geen' ? 'Geen winkel' : WINKEL[w]} (${w === 'alle' ? openItems().length : telling(w)})`;
+  });
+  const zichtbaar = lijst.filter((i) => lijstWinkel === 'alle' || (lijstWinkel === 'geen' ? !i.winkel : i.winkel === lijstWinkel));
+  const sorteerItems = (a, b) => (a.afgevinkt - b.afgevinkt) || (CAT_VOLGORDE.indexOf(a.categorie) - CAT_VOLGORDE.indexOf(b.categorie)) || a.tekst.localeCompare(b.tekst, 'nl');
+  const groepen = [...WINKEL_VOLGORDE, null].map((w) => [w, zichtbaar.filter((i) => (i.winkel || null) === w).sort(sorteerItems)]).filter(([, g]) => g.length);
+  const voorstel = lijstVoorstellen().filter((r) => lijstWinkel === 'alle' || r.beste.winkel === lijstWinkel);
+  const af = lijst.filter((i) => i.afgevinkt).length;
+  el.innerHTML = `
+    ${voorstel.length ? `<details class="kaart vol voorstellen" ${lees('voorstellenOpen', true) ? 'open' : ''}><summary><b>Deze week in de aanbieding</b> <span class="teller">${voorstel.length}</span></summary>
+      ${voorstel.map((r) => `<div class="voorstel"><span class="tekst"><b>${esc(r.p.naam)}</b><small>${WINKEL[r.beste.winkel]} · ${esc(r.beste.actie_tekst || '')} · ${euro(r.beste.per_stuk)}${r.beste.onder_koopprijs ? ' · <span class="koop">onder koopprijs</span>' : ''}</small></span>
+        <button class="knop licht klein-knop" data-negeer="${esc(r.beste.aanbieding)}" aria-label="${esc(r.p.naam)} niet nodig">Niet nodig</button>
+        <button class="knop klein-knop" data-voorstel="${r.p.id}" aria-label="${esc(r.p.naam)} op de lijst">+</button></div>`).join('')}
+      ${voorstel.length > 1 ? '<button class="knop licht breed" data-doe="allevoorstellen" style="margin-top:8px">Alles op de lijst</button>' : ''}
+    </details>` : ''}
+    ${groepen.length ? groepen.map(([w, g]) => `<h2 class="groepkop">${w ? WINKEL_LANG[w] : 'Geen winkel'}</h2><div class="kaart">${g.map(itemRegel).join('')}</div>`).join('')
+      : `<p class="leegte">${lijst.length ? 'Niets voor deze winkel.' : 'De lijst is leeg. Typ hierboven wat je nodig hebt, of zet aanbiedingen erop.'}</p>`}
+    ${af ? `<button class="knop licht breed" data-doe="opruimen" style="margin-top:6px">Afgevinkte opruimen (${af})</button>` : ''}
+    ${lijst.some((i) => i.aanbieding) || voorstel.length ? BRON : ''}`;
+}
+
+async function lijstScherm() {
+  const nr = schermNr;
+  const winkels = ['alle', ...WINKEL_VOLGORDE, 'geen'];
+  if (!winkels.includes(lijstWinkel)) lijstWinkel = 'alle';
+  scherm.innerHTML = `<div class="kop"><h1>Boodschappen</h1><span id="syncStand" class="klein"></span></div>
+    <form class="zoek" data-form="lijstnieuw" autocomplete="off">
+      <label class="verborgen" for="nieuwItem">Toevoegen</label>
+      <input id="nieuwItem" name="tekst" maxlength="120" list="productNamen" placeholder="Iets toevoegen…" enterkeyhint="done">
+      <button class="knop" aria-label="Toevoegen">+</button>
+    </form>
+    <datalist id="productNamen">${producten.filter((p) => p.actief).map((p) => `<option value="${esc(p.naam + (p.variant ? ' ' + p.variant : ''))}">`).join('')}</datalist>
+    <div class="filters" role="group" aria-label="Winkel">${winkels.map((w) => `<button type="button" data-lijstwinkel="${w}" aria-pressed="${lijstWinkel === w}"></button>`).join('')}</div>
+    <div id="lijstInhoud"></div>`;
+  tekenLijstInhoud();
+  // Op de achtergrond bijwerken: producten/aanbiedingen (voor voorstellen) en de lijst zelf.
+  try {
+    await Promise.all([laadAlles(), wachtrij.length ? verstuurWachtrij() : laadLijst()]);
+  } catch (e) { if (e.uitgelogd) throw e; }
+  if (nr !== schermNr) return;
+  const dl = document.getElementById('productNamen');
+  if (dl) dl.innerHTML = producten.filter((p) => p.actief).map((p) => `<option value="${esc(p.naam + (p.variant ? ' ' + p.variant : ''))}">`).join('');
+  tekenLijstInhoud();
+  zetTabs();
+}
+
+function voegTekstToe(tekst) {
+  tekst = tekst.trim().slice(0, 120);
+  if (!tekst) return;
+  const t = plat(tekst);
+  const p = producten.find((x) => x.actief && (plat(x.naam + (x.variant ? ' ' + x.variant : '')) === t)) || producten.find((x) => x.actief && plat(x.naam) === t);
+  const winkelKeuze = WINKEL[lijstWinkel] ? lijstWinkel : 'albert_heijn';
+  if (p) {
+    const r = weekGegevens().find((x) => x.p.id === p.id);
+    const a = r && (WINKEL[lijstWinkel] ? r.perWinkel[lijstWinkel] : r.beste);
+    const goed = a && (a.korting_pct === null || a.korting_pct > 0) ? a : null;
+    lijstWijzig({ soort: 'nieuw', rij: nieuweRij(p, goed, winkelKeuze) });
+  } else {
+    lijstWijzig({ soort: 'nieuw', rij: { ...nieuweRij(null, null, winkelKeuze), tekst } });
+  }
+}
+
+function itemVel(i) {
+  vel.innerHTML = `<form data-form="item" data-id="${i.id}" novalidate>
+    <h2 id="velKop">Wijzigen</h2>
+    <label class="veld">Wat<input name="tekst" required maxlength="120" value="${esc(i.tekst)}"></label>
+    <div class="rij">
+      <label class="veld">Aantal<input name="aantal" inputmode="numeric" value="${i.aantal}"></label>
+      <label class="veld">Winkel<select name="winkel"><option value="">Geen winkel</option>${WINKEL_VOLGORDE.map((w) => `<option value="${w}" ${i.winkel === w ? 'selected' : ''}>${WINKEL_LANG[w]}</option>`).join('')}</select></label>
+    </div>
+    ${i.actie_tekst ? `<p class="hint">Actie: ${esc(i.actie_tekst)}${i.prijs !== null ? ` · ${euro(i.prijs)} per stuk` : ''}. Kies je een andere winkel, dan geldt de actie daar niet.</p>` : ''}
+    <p class="foutregel" role="alert"></p>
+    <div class="knoppen"><button type="button" class="knop licht" data-doe="sluit">Annuleren</button><button class="knop">Opslaan</button></div>
+    <button type="button" class="knop gevaar breed" data-doe="itemwis" style="margin-top:12px">Van de lijst halen</button>
+  </form>`;
+  vel.showModal();
+}
+
+function bewaarItem(f) {
+  const i = lijst.find((x) => x.id === f.dataset.id);
+  if (!i) return;
+  const tekst = f.tekst.value.trim();
+  if (!tekst) { f.tekst.focus(); throw new Error('Vul in wat je nodig hebt.'); }
+  const aantal = leesGetal(f.aantal.value);
+  if (!(Number.isInteger(aantal) && aantal >= 1 && aantal <= 99)) { f.aantal.focus(); throw new Error('Aantal: een heel getal van 1 tot 99.'); }
+  const winkel = f.winkel.value || null;
+  const velden = { tekst, aantal, winkel };
+  // Andere winkel: de actie hoort bij de oude winkel, dus normale prijs.
+  if (winkel !== i.winkel && i.aanbieding) {
+    const p = producten.find((x) => x.id === i.product_id);
+    Object.assign(velden, { aanbieding: null, actie_tekst: null, prijs: p && p.normale_prijs !== null ? Number(p.normale_prijs) : null, normaal_prijs: p && p.normale_prijs !== null ? Number(p.normale_prijs) : null });
+  }
+  lijstWijzig({ soort: 'wijzig', id: i.id, velden });
+}
+
 async function koppel(soort, aid, pid) {
   if (soort === 'allesfout') {
     const rijen = voorstellen(pid).map((a) => ({ product_id: pid, basis_id: a.basis_id, winkel: a.winkel, naam: a.naam.slice(0, 200), keuze: 'fout' }));
@@ -399,7 +622,7 @@ function productVel(p) {
     <label class="vink"><input type="checkbox" name="houdbaar" ${p.houdbaar ? 'checked' : ''}><span>Lang houdbaar<small>Mag je inslaan als het goedkoop is.</small></span></label>
     <details class="uitklap" ${p.voorraad_max || p.zoekterm || p.notitie || !p.actief ? 'open' : ''}><summary>Meer opties</summary>
       <label class="veld">Hoeveel inslaan, hooguit?<input name="voorraad_max" inputmode="numeric" value="${esc(p.voorraad_max || '')}" placeholder="Bijvoorbeeld 4" autocomplete="off"><small>Bij 1+1 gratis of 3 voor € 5 nooit meer dan dit aantal.</small></label>
-      <label class="veld">Zoekwoord voor aanbiedingen<input name="zoekterm" maxlength="80" value="${esc(p.zoekterm || '')}" placeholder="Leeg = de naam" autocomplete="off"><small>Handig als de winkels het anders noemen, bijvoorbeeld 'pampers' in plaats van 'luiers'. Alle woorden moeten in de naam staan. Met een min sluit je iets uit: 'coca cola zero -cherry'.</small></label>
+      <label class="veld">Zoekwoord voor aanbiedingen<input name="zoekterm" maxlength="200" value="${esc(p.zoekterm || '')}" placeholder="Leeg = de naam" autocomplete="off"><small>Handig als de winkels het anders noemen, bijvoorbeeld 'pampers' in plaats van 'luiers'. Alle woorden moeten in de naam staan. Met een min sluit je iets uit: 'coca cola zero -cherry'.</small></label>
       <label class="veld">Notitie<textarea name="notitie" maxlength="500">${esc(p.notitie || '')}</textarea></label>
       ${nieuw ? '' : `<label class="vink"><input type="checkbox" name="verborgen" ${p.actief ? '' : 'checked'}><span>Verbergen<small>Tijdelijk niet nodig. Blijft bewaard.</small></span></label>`}
     </details>
@@ -507,17 +730,21 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { '': weekScherm, producten: productenScherm, koppelen: koppelScherm, instellingen: instellingenScherm };
+const PAGINAS = { '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, instellingen: instellingenScherm };
 const TABS = [
   ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
+  ['lijst', 'Lijst', '<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
   ['producten', 'Producten', '<path d="M4 6h16M4 12h16M4 18h10"/>'],
   ['koppelen', 'Koppelen', '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>']
 ];
 function zetTabs() {
   const pagina = scherm.dataset.pagina || '';
   const n = aantalVoorstellen();
+  const open = openItems().length;
+  const teller = (k) => (k === 'koppelen' && n ? ` <span class="teller" aria-label="${n} nieuw">${n}</span>`
+    : k === 'lijst' && open ? ` <span class="teller blauw" aria-label="${open} open">${open}</span>` : '');
   tabs.innerHTML = TABS.map(([k, l, icoon]) => `<a href="#/${k}" ${pagina === k ? 'aria-current="page"' : ''}>
-    <svg viewBox="0 0 24 24" aria-hidden="true">${icoon}</svg><span>${l}${k === 'koppelen' && n ? ` <span class="teller" aria-label="${n} nieuw">${n}</span>` : ''}</span></a>`).join('');
+    <svg viewBox="0 0 24 24" aria-hidden="true">${icoon}</svg><span>${l}${teller(k)}</span></a>`).join('');
 }
 
 async function route() {
@@ -553,6 +780,8 @@ async function start() {
     if (!e.offline) return toonFout(e);
   }
   if (!lid) return geenToegang();
+  live.start(opLiveWijziging);
+  if (wachtrij.length) verstuurWachtrij();
   await route();
 }
 
@@ -586,13 +815,36 @@ document.addEventListener('submit', (e) => {
   const f = e.target.closest('form[data-form]');
   if (!f) return;
   e.preventDefault();
+  // Lijst: direct lokaal, zonder te wachten op de verbinding.
+  if (f.dataset.form === 'lijstnieuw') { voegTekstToe(f.tekst.value); f.tekst.value = ''; f.tekst.focus(); return; }
+  if (f.dataset.form === 'item') {
+    try { bewaarItem(f); vel.close(); } catch (err) { f.querySelector('.foutregel').textContent = err.message; }
+    return;
+  }
   verwerkFormulier(f);
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel]');
   if (!el) return;
   try {
+    if (el.dataset.vink) {
+      const i = lijst.find((x) => x.id === el.dataset.vink);
+      if (i) lijstWijzig({ soort: 'wijzig', id: i.id, velden: { afgevinkt: !i.afgevinkt } });
+      return;
+    }
+    if (el.dataset.item) { const i = lijst.find((x) => x.id === el.dataset.item); if (i) itemVel(i); return; }
+    if (el.dataset.lijstwinkel) {
+      lijstWinkel = el.dataset.lijstwinkel; bewaar('lijstWinkel', lijstWinkel);
+      document.querySelectorAll('[data-lijstwinkel]').forEach((b) => b.setAttribute('aria-pressed', b === el));
+      return tekenLijstInhoud();
+    }
+    if (el.dataset.voorstel) {
+      const r = lijstVoorstellen().find((x) => x.p.id === el.dataset.voorstel);
+      if (r) lijstWijzig({ soort: 'nieuw', rij: nieuweRij(r.p, r.beste) });
+      return;
+    }
+    if (el.dataset.negeer) { genegeerd = [...genegeerd.slice(-200), el.dataset.negeer]; bewaar('genegeerd', genegeerd); return tekenLijstInhoud(); }
     if (el.dataset.weekwinkel) { weekWinkel = el.dataset.weekwinkel; bewaar('weekWinkel', weekWinkel); return weekScherm(); }
     if (el.dataset.filter) { filter = el.dataset.filter; return productenScherm(); }
     if (el.dataset.koppelfilter) { koppelFilter = el.dataset.koppelfilter; return koppelScherm(false); }
@@ -616,6 +868,24 @@ document.addEventListener('click', async (e) => {
     const doe = el.dataset.doe;
     if (doe === 'sluit') return vel.close();
     if (doe === 'opnieuw') return start();
+    if (doe === 'allevoorstellen') {
+      const rv = lijstVoorstellen().filter((r) => lijstWinkel === 'alle' || r.beste.winkel === lijstWinkel);
+      // Elk als eigen wijziging in de wachtrij, zodat het ook zonder bereik bewaard blijft.
+      for (const r of rv) { const op = { soort: 'nieuw', rij: nieuweRij(r.p, r.beste) }; pasToe(op); wachtrij.push(op); }
+      bewaar('lijst', lijst); bewaar('wachtrij', wachtrij);
+      tekenLijstInhoud(); zetTabs(); verstuurWachtrij();
+      return meld(`${rv.length} op de lijst gezet`);
+    }
+    if (doe === 'opruimen') {
+      const ids = lijst.filter((i) => i.afgevinkt).map((i) => i.id);
+      if (ids.length) lijstWijzig({ soort: 'klaar', ids });
+      return meld('Opgeruimd. De besparing blijft bewaard.');
+    }
+    if (doe === 'itemwis') {
+      const id = el.closest('form').dataset.id;
+      vel.close();
+      return lijstWijzig({ soort: 'wis', id });
+    }
     if (doe === 'ververs') {
       el.disabled = true;
       const n = await api.rpc('kp_ververs', {});
@@ -623,9 +893,11 @@ document.addEventListener('click', async (e) => {
       return;
     }
     if (doe === 'uitloggen') {
+      if (wachtrij.length && !confirm(`Er ${wachtrij.length === 1 ? 'wacht nog 1 wijziging' : `wachten nog ${wachtrij.length} wijzigingen`} op bereik. Toch uitloggen? Die gaan dan verloren.`)) return;
+      live.stop();
       await api.uitloggen();
-      ['lid', 'producten', 'kandidaten', 'ophaallog'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = [];
+      ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = [];
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }
@@ -661,8 +933,13 @@ vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen', 'lijst'].includes(scherm.dataset.pagina)) route();
 });
+// Weer bereik: wachtende wijzigingen versturen.
+window.addEventListener('online', () => { if (api.ingelogd() && wachtrij.length) verstuurWachtrij(); });
+document.addEventListener('toggle', (e) => {
+  if (e.target.classList && e.target.classList.contains('voorstellen')) bewaar('voorstellenOpen', e.target.open);
+}, true);
 
 window.addEventListener('hashchange', route);
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installeer = e; });
