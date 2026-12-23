@@ -2,6 +2,7 @@
 // Per persoon: een dagelijkse samenvatting op het gekozen uur (alleen als er iets nieuws is),
 // en meteen een melding als iets (of alleen een favoriet) onder de koopprijs komt (alleen overdag).
 // Kinderkleding: op hetzelfde uur een maatcontrole (6 maanden kleding, 4 maanden schoenen dezelfde maat).
+// Op zaterdag (zelfde uur): wensenlijst weer even bekijken, als er iets langer dan een week niet bekeken is.
 // Een ingelogd lid kan met {test:true} een testmelding naar de eigen telefoons sturen.
 // De verzendfunctie stuurAan() is ook bedoeld voor het onderdeel Kinderkleding.
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -19,7 +20,8 @@ function nlNu() {
   const d = new Date();
   const uur = Number(new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", hour: "numeric", hourCycle: "h23" }).format(d));
   const datum = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" }).format(d);
-  return { uur, datum };
+  const dag = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", weekday: "short" }).format(d);
+  return { uur, datum, zaterdag: dag === "Sat" };
 }
 
 async function stuurAan(db: SupabaseClient, gebruiker: string, m: Melding) {
@@ -85,14 +87,17 @@ const regel = ({ a, p }: { a: Record<string, any>; p: Record<string, any> }) =>
   `${p.naam}: ${WINKEL[a.winkel]} ${euro(Number(a.per_stuk))}${a.aantal_nodig > 1 ? ` (bij ${a.aantal_nodig})` : ""}`;
 
 async function ronde(db: SupabaseClient, forceer = false) {
-  const { uur, datum } = nlNu();
+  const { uur, datum, zaterdag } = nlNu();
   const [{ data: subs }, { data: voork }] = await Promise.all([
     db.from("kp_push").select("gebruiker"),
     db.from("kp_meldvoorkeur").select("*"),
   ]);
   const mensen = [...new Set((subs ?? []).map((s) => s.gebruiker))];
   if (!mensen.length) return { uur, mensen: 0 };
-  const [lijst, controles] = await Promise.all([aanbiedingen(db, datum), maatControles(db, datum)]);
+  const [lijst, controles, { data: wensen }] = await Promise.all([aanbiedingen(db, datum), maatControles(db, datum),
+    db.from("kk_wensen").select("titel,bekeken_op").eq("gekocht", false)]);
+  const weekGeleden = Date.now() - 7 * 864e5;
+  const teBekijken = (wensen ?? []).filter((w) => !w.bekeken_op || Date.parse(w.bekeken_op) < weekGeleden);
   const verslag: Record<string, unknown>[] = [];
   for (const g of mensen) {
     const v = (voork ?? []).find((x) => x.gebruiker === g) ?? { samenvatting: true, uur: 19, direct: "alles" };
@@ -140,6 +145,15 @@ async function ronde(db: SupabaseClient, forceer = false) {
         });
         open.forEach((c) => nieuw.push({ gebruiker: g, sleutel: c.sleutel }));
       }
+    }
+    // Zaterdag: wensenlijst.
+    if ((forceer || (zaterdag && uur === v.uur)) && teBekijken.length && !al.has("wensen:" + datum)) {
+      uit.wensen = await stuurAan(db, g, {
+        titel: `Wensenlijst: ${teBekijken.length} ${teBekijken.length === 1 ? "artikel" : "artikelen"} om te bekijken`,
+        tekst: teBekijken.slice(0, 3).map((w) => w.titel).join("\n") + (teBekijken.length > 3 ? `\nen nog ${teBekijken.length - 3}` : "") + "\nMisschien is er nu korting.",
+        url: "#/wensen", tag: "koopje-wensen",
+      });
+      nieuw.push({ gebruiker: g, sleutel: "wensen:" + datum });
     }
     if (nieuw.length) await db.from("kp_gemeld").upsert(nieuw, { onConflict: "gebruiker,sleutel", ignoreDuplicates: true });
     verslag.push(uit);

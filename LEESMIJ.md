@@ -47,3 +47,11 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - `kk_kinderen`: voornaam, kledingmaat (50-176), schoenmaat (halve maten mag), voorkeuren, `kleding_sinds`/`schoen_sinds`. Elke nieuwe maat komt via een trigger in `kk_maatlog`.
 - Maatcontrole na 6 maanden (kleding) of 4 maanden (schoenen) dezelfde maat: in de app, en met een melding via `koopje-melden` op het uur van de eigen samenvatting.
 - Code: `js/kinderen.js`.
+
+## Kinderkleding (K2)
+- Tabs Kinderen / Volgen / Wensen. Code: `js/kleding.js`.
+- Volgen:
+  - per kind de winkels (`kk_kinderen.winkels`, codes in `WINKELS`);
+  - per categorie (`kk_volgen`): aan/uit, minimale korting of maximumprijs;
+  - zoeklinks in de juiste maat: Vinted-zoekopdracht, of Google met site:-zoeken (geen uitlezen van webshops).
+- Wensen (`kk_wensen`): een link plakken, of delen vanuit een andere app (share_target in het manifest, `?titel=&tekst=&link=`). Op zaterdag een melding als iets langer dan een week niet bekeken is.

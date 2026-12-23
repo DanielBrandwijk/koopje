@@ -3,6 +3,7 @@ import * as api from './api.js';
 import * as live from './live.js';
 import * as meldingen from './meldingen.js';
 import * as kk from './kinderen.js';
+import * as kl from './kleding.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -938,7 +939,7 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { kinderen: () => kk.scherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
+const PAGINAS = { kinderen: () => kk.scherm(kkCtx), volgen: () => kl.volgScherm(kkCtx), wensen: () => kl.wensScherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
 const TABS = [
   ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
   ['lijst', 'Lijst', '<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
@@ -947,7 +948,12 @@ const TABS = [
   ['bespaard', 'Bespaard', '<circle cx="12" cy="12" r="8.5"/><path d="M14.8 8.6a3.6 3.6 0 1 0 0 6.8M7.5 11h5.5M7.5 13.4h5"/>']
 ];
 // Bovenin: Supermarkt | Kinderkleding. Onthoudt het laatst gebruikte onderdeel.
-const KK_PAGINAS = ['kinderen'];
+const KK_PAGINAS = ['kinderen', 'volgen', 'wensen'];
+const KK_TABS = [
+  ['kinderen', 'Kinderen', '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.3"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/>'],
+  ['volgen', 'Volgen', '<path d="M7 4h10l-1 4 3 3-5 1v6l-2 2-2-2v-6l-5-1 3-3z"/>'],
+  ['wensen', 'Wensen', '<path d="M12 20s-7-4.3-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.7-7 10-7 10z"/>']
+];
 function zetOnderdeel(pagina) {
   if (pagina !== 'instellingen') bewaar('onderdeel', KK_PAGINAS.includes(pagina) ? 'kk' : 'super');
   const kkAan = KK_PAGINAS.includes(pagina);
@@ -960,9 +966,14 @@ function zetOnderdeel(pagina) {
 function zetTabs() {
   const pagina = scherm.dataset.pagina || '';
   zetOnderdeel(pagina);
-  // Kinderkleding heeft (nog) één scherm: dan geen tabs onderin.
-  if (KK_PAGINAS.includes(pagina)) { tabs.hidden = true; return; }
   tabs.hidden = pagina === 'instellingen';
+  if (KK_PAGINAS.includes(pagina)) {
+    const nk = kk.herinneringen().length, nw = kl.openWensen();
+    const tel = (k) => (k === 'kinderen' && nk ? ` <span class="teller" aria-label="${nk} maatcontrole">${nk}</span>` : k === 'wensen' && nw ? ` <span class="teller blauw" aria-label="${nw} wensen">${nw}</span>` : '');
+    tabs.innerHTML = KK_TABS.map(([k, l, icoon]) => `<a href="#/${k}" ${pagina === k ? 'aria-current="page"' : ''}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">${icoon}</svg><span>${l}${tel(k)}</span></a>`).join('');
+    return;
+  }
   const n = aantalVoorstellen();
   const open = openItems().length;
   const teller = (k) => (k === 'koppelen' && n ? ` <span class="teller" aria-label="${n} nieuw">${n}</span>`
@@ -1006,6 +1017,13 @@ async function start() {
   live.start(opLiveWijziging);
   meldingen.herstel();
   if (wachtrij.length) verstuurWachtrij();
+  // Gedeeld vanuit een andere app (Delen › Koopje): als wens bewaren.
+  const gedeeld = kl.gedeeld(new URLSearchParams(location.search));
+  if (gedeeld) {
+    history.replaceState(null, '', location.pathname + '#/wensen');
+    await route();
+    return kl.wensVel(kkCtx, null, gedeeld);
+  }
   // Openen waar je laatst was.
   if (!location.hash.replace(/^#\/?/, '') && lees('onderdeel') === 'kk') history.replaceState(null, '', '#/kinderen');
   await route();
@@ -1039,6 +1057,12 @@ async function verwerkFormulier(f) {
 }
 
 document.addEventListener('change', async (e) => {
+  const vl = e.target.closest('[data-volg]');
+  if (vl) {
+    try { if (await kl.volgWijzig(vl)) await kl.volgScherm(kkCtx); else meld('Opgeslagen'); }
+    catch (err) { meld(err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message, true); kl.volgScherm(kkCtx); }
+    return;
+  }
   const el = e.target.closest('[data-meldvoorkeur]');
   if (!el) return;
   try { await bewaarVoorkeur(el); } catch (err) { meld(err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message, true); instellingenScherm(); }
@@ -1050,6 +1074,13 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   // Lijst: direct lokaal, zonder te wachten op de verbinding.
   if (f.dataset.form === 'lijstnieuw') { voegTekstToe(f.tekst.value); f.tekst.value = ''; f.tekst.focus(); return; }
+  if (f.dataset.form === 'wens') {
+    const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
+    kl.bewaarWens(f).then(() => { vel.close(); meld('Bewaard'); if (location.hash !== '#/wensen') location.hash = '#/wensen'; else route(); })
+      .catch((err) => { if (err.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); } f.querySelector('.foutregel').textContent = err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message; })
+      .finally(() => { knop.disabled = false; });
+    return;
+  }
   if (f.dataset.form === 'kind') {
     const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
     kk.bewaarKind(f).then(() => { vel.close(); meld('Opgeslagen'); route(); })
@@ -1065,13 +1096,21 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
       const i = lijst.find((x) => x.id === el.dataset.vink);
       if (i) lijstWijzig({ soort: 'wijzig', id: i.id, velden: { afgevinkt: !i.afgevinkt } });
       return;
+    }
+    if (el.dataset.wensbekijk) { kl.bekeken(el.dataset.wensbekijk); return; } // link opent gewoon
+    if (el.dataset.wens) { if (await kl.wensKlik(el, kkCtx)) await route(); return; }
+    if (el.dataset.kkkind) { kl.kiesKind(el.dataset.kkkind); return kl.volgScherm(kkCtx); }
+    if (el.dataset.kkwinkel) {
+      el.disabled = true;
+      try { await kl.kiesWinkel(el.dataset.kkwinkel); } finally { el.disabled = false; }
+      return kl.volgScherm(kkCtx);
     }
     if (el.dataset.kk) { if (await kk.klik(el, kkCtx)) await route(); return; }
     if (el.dataset.eigen) { e.preventDefault(); return eigenVel(el.dataset.eigen === 'nieuw' ? null : eigenActies.find((x) => x.id === el.dataset.eigen)); }
@@ -1170,7 +1209,7 @@ document.addEventListener('click', async (e) => {
       try { await meldingen.uitzetten(); } catch (e) { /* zonder bereik: de server ruimt het later op */ }
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis();
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis();
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }
@@ -1206,7 +1245,7 @@ vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen', 'lijst', 'bespaard', 'kinderen'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && !vel.open && ['', 'producten', 'koppelen', 'lijst', 'bespaard', 'kinderen', 'volgen', 'wensen'].includes(scherm.dataset.pagina)) route();
 });
 // Weer bereik: wachtende wijzigingen versturen.
 window.addEventListener('online', () => { if (api.ingelogd() && wachtrij.length) verstuurWachtrij(); });

@@ -216,3 +216,23 @@ button.product { width: 100%; font: inherit; color: inherit; text-align: left; b
 .herinnering { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--let); }
 .herinnering p { margin: 0; }
 .voorkeuren { margin: 10px 0 0; }
+
+/* Kinderkleding K2: volgen en wensen */
+.kiezers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.kiezers button { min-height: 40px; padding: 0 14px; font: inherit; font-size: .9rem; color: var(--tekst); background: var(--achter); border: 1px solid var(--rand); border-radius: 20px; cursor: pointer; }
+.kiezers button[aria-pressed="true"] { color: var(--opaccent); background: var(--accent); border-color: var(--accent); }
+.volgrij { padding: 10px 0 4px; border-top: 1px solid var(--rand); }
+.volgrij:first-of-type { border-top: 0; }
+.volgrij .vink { margin-bottom: 6px; }
+.volgrij .rij { margin-left: 34px; }
+.zoeklinks { margin: 0 0 8px 34px; font-size: .9rem; }
+.zoeklinks summary { cursor: pointer; color: var(--blauw); font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+.zoeklinks p { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; }
+.zoeklinks a { color: var(--blauw); font-weight: 600; min-height: 32px; display: inline-flex; align-items: center; }
+.wens { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rand); }
+.wens:first-child { border-top: 0; }
+.wens .tekst { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wens .tekst small { display: block; }
+.wens .zacht { color: var(--zacht); }
+.wens.af b { text-decoration: line-through; color: var(--zacht); }
+.wensknoppen { display: flex; gap: 6px; align-items: center; flex: none; }
