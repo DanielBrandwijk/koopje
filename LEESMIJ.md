@@ -58,15 +58,15 @@ Bovenin staat de keuze **Supermarkt | Kinderkleding | Techniek**. Koopje opent b
 ## Kinderkleding
 
 ### Kinderen
-- Per kind: voornaam, kledingmaat, schoenmaat (halve maten mag) en voorkeuren. Elke nieuwe maat wordt bijgehouden.
-- **Maatcontrole**: na 6 maanden dezelfde kledingmaat of 4 maanden dezelfde schoenmaat vraagt Koopje of het nog past.
+- Per kind: voornaam, **bovenmaat** (shirts, truien, jassen), **ondermaat** (broeken), schoenmaat (halve maten mag) en voorkeuren. Elke nieuwe maat wordt bijgehouden.
+- **Maatcontrole**: na 6 maanden dezelfde boven- of ondermaat of 4 maanden dezelfde schoenmaat vraagt Koopje of het nog past.
 - **Seizoenskalender**: in een seizoen staat bovenaan een kaart met per kind wat nodig is, bijvoorbeeld "Winterjas maat 110" of "Laarzen maat 29". Tik erop en het staat klaar voor de wensenlijst. Een maand ervoor staat er "Vanaf september: …".
   - Standaard: winterjassen en laarzen (aug–okt), regenjassen en zomerschoenen (feb–apr), zwemkleding (mei–jun).
   - **Seizoenskalender aanpassen**: naam, maanden, soorten, aan/uit, toevoegen en verwijderen. Gedeeld.
 
 ### Volgen
 - Per kind de winkels en per categorie een minimale korting of maximumprijs.
-- Zoeklinks in de juiste maat (Vinted en webshops via Google). Koopje haalt zelf geen kledingaanbiedingen op.
+- Zoeklinks in de juiste maat (Vinted en webshops via Google): broeken met de ondermaat, schoenen en laarzen met de schoenmaat, de rest met de bovenmaat. Koopje haalt zelf geen kledingaanbiedingen op.
 
 ### Wensen
 - Link plakken of delen vanuit een webshop-app (Delen → Koopje → Wens kinderkleding).
@@ -186,13 +186,13 @@ Klopt iets niet? Schrijf het nummer op met wat je zag (een schermafdruk helpt).
 - Aankoopbonnen in de afgeschermde opslag `koopje-bonnen`. De oude functie `koopje-bon` geeft 410.
 
 ## Kinderkleding, apparaten en techniek
-- `kk_kinderen` (+ `kk_maatlog` via trigger), `kk_volgen`, `kk_wensen`; seizoenen in `kp_instellingen` (sleutel `seizoenen`, anders de standaard uit `js/seizoen.js`).
+- `kk_kinderen` (`kledingmaat` = bovenmaat, `ondermaat`, `schoenmaat`, elk met een `_sinds`; + `kk_maatlog` via trigger, soorten kleding/onder/schoen), `kk_volgen`, `kk_wensen`; seizoenen in `kp_instellingen` (sleutel `seizoenen`, anders de standaard uit `js/seizoen.js`).
 - `kp_apparaten` (garantie-einde berekend door de database), `kp_techniek` + `kp_techniek_prijzen` (trigger `koopje.techniek_prijs`).
 
 ## Meldingen
 - Webpush (VAPID): openbare sleutel in `config.js`, geheime in de vault (`koopje_vapid_prive`, via `kp_vapid()`).
 - `kp_push` (één rij per telefoon), `kp_meldvoorkeur` (per persoon), `kp_gemeld` (al gemeld, na 60 dagen opgeruimd).
-- Edge function `koopje-melden` (v8), elk uur om :05 via `koopje.start_melden()`: direct, samenvatting, maatcontrole, seizoen (`seizoen:<id>:<jaar>`), garantie (`garantie:<id>:<datum>`), zaterdag wensen en techniek.
+- Edge function `koopje-melden` (v9), elk uur om :05 via `koopje.start_melden()`: direct, samenvatting, maatcontrole, seizoen (`seizoen:<id>:<jaar>`), garantie (`garantie:<id>:<datum>`), zaterdag wensen en techniek.
 - Na een geforceerde test (`{"forceer":true}`): de testrijen in `kp_gemeld` van het afgelopen kwartier wissen, anders blijft de echte melding van die dag weg.
 
 ## Bewust niet gebouwd

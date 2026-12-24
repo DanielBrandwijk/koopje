@@ -40,7 +40,9 @@ const winkelVanUrl = (u) => {
     return w ? w.naam : host;
   } catch (e) { return ''; }
 };
-const maatVoor = (k, cat) => (cat[3] ? (k.schoenmaat ? String(Number(k.schoenmaat)).replace('.', ',') : '') : (k.kledingmaat ? String(k.kledingmaat) : ''));
+// Broeken gaan op de ondermaat, schoenen en laarzen op de schoenmaat, de rest op de bovenmaat.
+export const ONDER = ['broeken'];
+const maatVoor = (k, cat) => { const m = cat[3] ? k.schoenmaat : ONDER.includes(cat[0]) ? k.ondermaat : k.kledingmaat; return m ? String(Number(m)).replace('.', ',') : ''; };
 function zoekLink(code, woord, maat) {
   const q = `${woord} ${maat}`.trim();
   if (code === 'vinted') return `https://www.vinted.nl/catalog?search_text=${encodeURIComponent(q)}&order=newest_first`;
@@ -77,7 +79,7 @@ export async function volgScherm(ctx) {
     <section class="kaart vol"><h2>Winkels voor ${esc(k.naam)}</h2>
       <div class="kiezers" role="group" aria-label="Winkels">${Object.entries(WINKELS).map(([c, w]) => `<button type="button" data-kkwinkel="${c}" aria-pressed="${mijnWinkels.includes(c)}">${esc(w.naam)}</button>`).join('')}</div></section>
     <section class="kaart vol"><h2>Wat volgen?</h2>
-      <p class="klein">Per categorie: vanaf hoeveel korting of onder welke prijs het voor jullie interessant is. ${k.kledingmaat || k.schoenmaat ? `Maat: ${[k.kledingmaat && 'kleding ' + k.kledingmaat, k.schoenmaat && 'schoenen ' + String(Number(k.schoenmaat)).replace('.', ',')].filter(Boolean).join(', ')}.` : ''}</p>
+      <p class="klein">Per categorie: vanaf hoeveel korting of onder welke prijs het voor jullie interessant is. ${k.kledingmaat || k.ondermaat || k.schoenmaat ? `Maat: ${[k.kledingmaat && 'boven ' + k.kledingmaat, k.ondermaat && 'onder ' + k.ondermaat, k.schoenmaat && 'schoenen ' + String(Number(k.schoenmaat)).replace('.', ',')].filter(Boolean).join(', ')}.` : ''}</p>
       ${CATEGORIEEN.map((cat) => {
         const [c, naam, woord] = cat;
         const v = rij(c);
@@ -182,7 +184,12 @@ export function wensVel(ctx, w, voorinvul = {}) {
   ctx.vel.showModal();
   // Maat alvast invullen met de maat van het gekozen kind.
   const f = ctx.vel.querySelector('form');
-  const zetMaat = () => { const k = kinderen.find((x) => x.id === f.kind.value); if (k && !f.maat.value && k.kledingmaat) f.maat.value = String(k.kledingmaat); };
+  const zetMaat = () => {
+    const k = kinderen.find((x) => x.id === f.kind.value);
+    if (!k || f.maat.value) return;
+    const m = /broek|jeans|legging|short|joggingbroek/i.test(f.titel?.value || '') ? k.ondermaat || k.kledingmaat : k.kledingmaat;
+    if (m) f.maat.value = String(m);
+  };
   f.kind.addEventListener('change', zetMaat);
   if (nieuw) zetMaat();
 }

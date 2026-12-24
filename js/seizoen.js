@@ -2,7 +2,7 @@
 // In een seizoen laat Koopje per kind de maat zien die je nodig hebt, met één tik naar de wensenlijst.
 import * as api from './api.js';
 import * as kk from './kinderen.js';
-import { CATEGORIEEN } from './kleding.js';
+import { CATEGORIEEN, ONDER } from './kleding.js';
 import { esc, meld, lees, bewaar } from './hulp.js';
 
 export const STANDAARD = [
@@ -34,7 +34,8 @@ const periode = (s) => (s.van === s.tot ? MAAND[s.van - 1] : `${kort(s.van)} –
 
 function maatVan(k, c) {
   if (schoen(c)) return k.schoenmaat ? 'maat ' + String(Number(k.schoenmaat)).replace('.', ',') : null;
-  return k.kledingmaat ? 'maat ' + k.kledingmaat : null;
+  const m = ONDER.includes(c) ? k.ondermaat : k.kledingmaat;
+  return m ? 'maat ' + m : null;
 }
 
 // Blok bovenaan het scherm Kinderen.
@@ -105,7 +106,7 @@ export function klik(el, ctx, wensVel) {
   if (wat === 'wens') {
     const k = kk.alle().find((x) => x.id === el.dataset.kind);
     const c = el.dataset.cat;
-    const maat = k && (schoen(c) ? (k.schoenmaat ? String(Number(k.schoenmaat)).replace('.', ',') : '') : (k.kledingmaat ? String(k.kledingmaat) : ''));
+    const maat = k ? (maatVan(k, c) || '').replace('maat ', '') : '';
     return wensVel(ctx, null, { titel: `${TITEL[c] || catNaam(c)}${k ? ' voor ' + k.naam : ''}`, kind_id: k?.id, maat });
   }
   const f = ctx.vel.querySelector('form[data-form="seizoenen"]');
