@@ -27,6 +27,7 @@ export async function laad() {
     bewaar('apparaten', apparaten);
   } catch (e) { if (!e.offline) throw e; }
 }
+export const vind = (id) => apparaten.find((a) => a.id === id);
 export const aantal = () => apparaten.filter((a) => !a.weg).length;
 export const binnenkort = () => apparaten.filter((a) => !a.weg && a.garantie_tot && dagenTot(a.garantie_tot) >= 0 && dagenTot(a.garantie_tot) <= BINNENKORT).length;
 
@@ -77,7 +78,8 @@ function kaart(a) {
         : a.bon_id ? `<a class="knop licht" href="#/bon/${a.bon_id}">Naar de bon</a>` : ''}
       ${a.handleiding ? `<a class="knop licht" href="${esc(a.handleiding)}" target="_blank" rel="noopener">Handleiding</a>`
         : `<a class="knop licht" href="${esc(zoekHandleiding(a))}" target="_blank" rel="noopener">Handleiding zoeken</a>`}
-      <button class="knop licht" data-app="wijzig" data-id="${a.id}">Wijzigen</button></div>
+      <button class="knop licht" data-app="wijzig" data-id="${a.id}">Wijzigen</button>
+      ${!a.weg && a.garantie_tot && dagenTot(a.garantie_tot) < 0 ? `<button class="knop licht" data-app="opvolger" data-id="${a.id}">Opvolger volgen</button>` : ''}</div>
   </article>`;
 }
 
@@ -186,5 +188,7 @@ export async function klik(el, ctx, bonInfo) {
   }
   return false;
 }
+
+export const nieuwVel = (ctx, a) => vel(ctx, a);
 
 export function wis() { apparaten = []; bewerk = null; bewaar('apparaten', null); }

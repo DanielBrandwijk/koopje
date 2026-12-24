@@ -203,7 +203,7 @@ button.product { width: 100%; font: inherit; color: inherit; text-align: left; b
 
 /* Kinderkleding: schakelaar en kinderprofielen */
 .balk { flex-wrap: wrap; row-gap: 8px; }
-.onderdelen { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, .12); }
+.onderdelen { flex-basis: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, .12); }
 .onderdelen a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--opbalk); text-decoration: none; font-weight: 600; font-size: .95rem; }
 .onderdelen a[aria-current] { background: var(--opbalk); color: var(--balk); }
 .kind .kop { margin-bottom: 8px; }
@@ -277,3 +277,6 @@ progress#leesBalk { display: block; width: 100%; height: 8px; margin: 4px 0 12px
 details.kaart > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .apparaat .knoppen { gap: 6px; margin-top: 8px; }
 .apparaat .knoppen .knop { flex: 0 1 auto; width: auto; min-height: 40px; padding: 6px 12px; font-size: .9rem; }
+.onderdelen a { font-size: .9rem; padding: 0 4px; white-space: nowrap; }
+.prijsregel { margin: 4px 0; font-variant-numeric: tabular-nums; }
+.prijsregel small { display: inline; color: var(--zacht); font-weight: 400; }

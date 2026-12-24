@@ -3,6 +3,7 @@
 // en meteen een melding als iets (of alleen een favoriet) onder de koopprijs komt (alleen overdag).
 // Kinderkleding: op hetzelfde uur een maatcontrole (6 maanden kleding, 4 maanden schoenen dezelfde maat).
 // Op zaterdag (zelfde uur): wensenlijst weer even bekijken, als er iets langer dan een week niet bekeken is.
+// Techniek (zaterdag, zelfde uur): volglijst weer even bekijken, als iets langer dan een week niet bekeken is.
 // Apparaten: een maand voor het einde van de garantie één melding (zelfde uur).
 // Bonfoto's waarvan de bewaartermijn voorbij is: elk uur weggooien.
 // Een ingelogd lid kan met {test:true} een testmelding naar de eigen telefoons sturen.
@@ -106,12 +107,14 @@ async function ronde(db: SupabaseClient, forceer = false) {
   const mensen = [...new Set((subs ?? []).map((s) => s.gebruiker))];
   if (!mensen.length) return { uur, mensen: 0 };
   const over31 = new Date(Date.parse(datum + "T12:00:00Z") + 31 * 864e5).toISOString().slice(0, 10);
-  const [lijst, controles, { data: wensen }, { data: garanties }] = await Promise.all([aanbiedingen(db, datum), maatControles(db, datum),
+  const [lijst, controles, { data: wensen }, { data: garanties }, { data: techniek }] = await Promise.all([aanbiedingen(db, datum), maatControles(db, datum),
     db.from("kk_wensen").select("titel,bekeken_op").eq("gekocht", false),
-    db.from("kp_apparaten").select("id,naam,winkel,garantie_tot").eq("weg", false).gte("garantie_tot", datum).lte("garantie_tot", over31).order("garantie_tot")]);
+    db.from("kp_apparaten").select("id,naam,winkel,garantie_tot").eq("weg", false).gte("garantie_tot", datum).lte("garantie_tot", over31).order("garantie_tot"),
+    db.from("kp_techniek").select("titel,bekeken_op,gemaakt_op").eq("gekocht", false)]);
   const datumNl = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("nl-NL", { day: "numeric", month: "long", timeZone: "UTC" });
   const weekGeleden = Date.now() - 7 * 864e5;
   const teBekijken = (wensen ?? []).filter((w) => !w.bekeken_op || Date.parse(w.bekeken_op) < weekGeleden);
+  const techTeBekijken = (techniek ?? []).filter((t) => Date.parse(t.bekeken_op ?? t.gemaakt_op) < weekGeleden);
   const verslag: Record<string, unknown>[] = [];
   for (const g of mensen) {
     const v = (voork ?? []).find((x) => x.gebruiker === g) ?? { samenvatting: true, uur: 19, direct: "alles" };
@@ -183,10 +186,19 @@ async function ronde(db: SupabaseClient, forceer = false) {
       });
       nieuw.push({ gebruiker: g, sleutel: "wensen:" + datum });
     }
+    // Zaterdag: techniek-volglijst.
+    if ((forceer || (zaterdag && uur === v.uur)) && techTeBekijken.length && !al.has("techniek:" + datum)) {
+      uit.techniek = await stuurAan(db, g, {
+        titel: `Techniek: ${techTeBekijken.length} ${techTeBekijken.length === 1 ? "artikel" : "artikelen"} om de prijs te checken`,
+        tekst: techTeBekijken.slice(0, 3).map((t) => t.titel).join("\n") + (techTeBekijken.length > 3 ? `\nen nog ${techTeBekijken.length - 3}` : "") + "\nOnder je doelprijs? Vul de prijs in.",
+        url: "#/techniek", tag: "koopje-techniek",
+      });
+      nieuw.push({ gebruiker: g, sleutel: "techniek:" + datum });
+    }
     if (nieuw.length) await db.from("kp_gemeld").upsert(nieuw, { onConflict: "gebruiker,sleutel", ignoreDuplicates: true });
     verslag.push(uit);
   }
-  return { uur, datum, aanbiedingen: lijst.length, controles: controles.length, garanties: (garanties ?? []).length, verslag };
+  return { uur, datum, aanbiedingen: lijst.length, controles: controles.length, garanties: (garanties ?? []).length, techniek: techTeBekijken.length, verslag };
 }
 
 Deno.serve(async (req) => {

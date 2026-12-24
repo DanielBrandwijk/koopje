@@ -77,3 +77,13 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Per apparaat: naam, merk, model, serienummer, winkel, prijs, aankoopdatum, garantie (standaard 2 jaar), link naar de handleiding (of "Handleiding zoeken"), notitie, "niet meer in gebruik". De garantie-einddatum rekent de database zelf uit.
 - Groepen: garantie loopt bijna af (binnen 31 dagen), met garantie, verlopen, niet meer in gebruik.
 - Melding: `koopje-melden` (v6) stuurt op je eigen meldingsuur één melding per apparaat zodra de garantie binnen 31 dagen afloopt (sleutel `garantie:<id>:<datum>`).
+
+## Techniek (T1)
+- Derde onderdeel bovenin: **Techniek**, met tabbladen **Volglijst** (`#/techniek`, `js/techniek.js`) en **Apparaten** (`#/apparaten`).
+- Volglijst (`kp_techniek`): link, titel, winkel (raadt Koopje uit de link), soort, prijs nu, doelprijs (voorstel: 15% onder de prijs van nu), notitie.
+- **Prijs invullen** zet een nieuwe prijs; de database bewaart elke prijs in `kp_techniek_prijzen` en houdt de laagste bij (trigger `koopje.techniek_prijs`).
+- Onder de doelprijs → bovenaan in "Onder je doelprijs". **Gekocht** opent meteen het formulier om het als apparaat (met garantie) te bewaren.
+- Bij een verlopen apparaat staat **Opvolger volgen**.
+- Delen van een link met Koopje vraagt nu: Techniek volgen of Wens kinderkleding.
+- Op zaterdag (eigen meldingsuur) een herinnering voor artikelen die een week niet bekeken zijn (`koopje-melden` v7, sleutel `techniek:<datum>`).
+- Prijzen worden niet automatisch opgehaald: dat komt met T2 (feeds van Coolblue/bol), na goedkeuring bij de affiliatenetwerken.
