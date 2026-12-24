@@ -34,7 +34,7 @@ const periode = (s) => (s.van === s.tot ? MAAND[s.van - 1] : `${kort(s.van)} –
 
 function maatVan(k, c) {
   if (schoen(c)) return k.schoenmaat ? 'maat ' + String(Number(k.schoenmaat)).replace('.', ',') : null;
-  const m = ONDER.includes(c) ? k.ondermaat : k.kledingmaat;
+  const m = ONDER.includes(c) ? kk.onderTekst(k) : kk.bovenTekst(k);
   return m ? 'maat ' + m : null;
 }
 

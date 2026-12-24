@@ -12,18 +12,34 @@ const vandaag = () => new Date().toLocaleDateString('sv-SE');
 const datumLang = (d) => new Date(d + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
 const schoenTekst = (m) => String(Number(m)).replace('.', ',') ;
 const volgendeKleding = (m) => KLEDINGMATEN.find((x) => x > Number(m)) ?? null;
+// Maat van–t/m: 110 t/m 116 → "110/116" (zoals H&M), 110 t/m 122 → "110–122".
+export function maatTekst(van, tot) {
+  if (!van) return '';
+  if (!tot || Number(tot) === Number(van)) return String(van);
+  return `${van}${volgendeKleding(van) === Number(tot) ? '/' : '–'}${tot}`;
+}
+export const bovenTekst = (k) => maatTekst(k.kledingmaat, k.kledingmaat_tot);
+export const onderTekst = (k) => maatTekst(k.ondermaat, k.ondermaat_tot);
+// Eén maat verder; een bereik schuift helemaal op.
+function verder(van, tot) {
+  const nv = volgendeKleding(van);
+  if (nv === null) return null;
+  const nt = tot ? volgendeKleding(tot) ?? Number(tot) : null;
+  return { van: nv, tot: nt && nt > nv ? nt : null };
+}
 const volgendeSchoen = (m) => (Number(m) + 1 <= 48 ? Number(m) + 1 : null);
 function maandenSinds(d) {
   const a = new Date(d + 'T12:00'), b = new Date();
   return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
 }
 
+const naarTekst = (van, tot) => { const v = verder(van, tot); return v ? maatTekst(v.van, v.tot) : null; };
 // Welke maten zijn aan een controle toe?
 export function herinneringen() {
   const uit = [];
   for (const k of kinderen) {
-    if (k.kledingmaat && maandenSinds(k.kleding_sinds) >= MAANDEN.kleding) uit.push({ k, soort: 'kleding', maat: k.kledingmaat, volgende: volgendeKleding(k.kledingmaat), maanden: maandenSinds(k.kleding_sinds) });
-    if (k.ondermaat && maandenSinds(k.onder_sinds) >= MAANDEN.onder) uit.push({ k, soort: 'onder', maat: k.ondermaat, volgende: volgendeKleding(k.ondermaat), maanden: maandenSinds(k.onder_sinds) });
+    if (k.kledingmaat && maandenSinds(k.kleding_sinds) >= MAANDEN.kleding) uit.push({ k, soort: 'kleding', maat: bovenTekst(k), volgende: naarTekst(k.kledingmaat, k.kledingmaat_tot), maanden: maandenSinds(k.kleding_sinds) });
+    if (k.ondermaat && maandenSinds(k.onder_sinds) >= MAANDEN.onder) uit.push({ k, soort: 'onder', maat: onderTekst(k), volgende: naarTekst(k.ondermaat, k.ondermaat_tot), maanden: maandenSinds(k.onder_sinds) });
     if (k.schoenmaat && maandenSinds(k.schoen_sinds) >= MAANDEN.schoen) uit.push({ k, soort: 'schoen', maat: k.schoenmaat, volgende: volgendeSchoen(k.schoenmaat), maanden: maandenSinds(k.schoen_sinds) });
   }
   return uit;
@@ -54,15 +70,15 @@ function herinneringBlok(h) {
 
 function kindKaart(k, hs) {
   const voork = [k.kleuren && `Kleuren: ${k.kleuren}`, k.stijl && `Stijl: ${k.stijl}`, k.merken && `Merken: ${k.merken}`, k.liever_niet && `Liever niet: ${k.liever_niet}`].filter(Boolean);
-  const vk = volgendeKleding(k.kledingmaat), vo = volgendeKleding(k.ondermaat), vs = k.schoenmaat ? volgendeSchoen(k.schoenmaat) : null;
+  const vk = naarTekst(k.kledingmaat, k.kledingmaat_tot), vo = naarTekst(k.ondermaat, k.ondermaat_tot), vs = k.schoenmaat ? volgendeSchoen(k.schoenmaat) : null;
   return `<section class="kaart vol kind">
     <div class="kop"><h2>${esc(k.naam)}</h2><button class="knop licht klein-knop" data-kk="bewerk" data-id="${k.id}" aria-label="${esc(k.naam)} wijzigen">Wijzigen</button></div>
     ${hs.map(herinneringBlok).join('')}
     <div class="maten">
-      <div class="maat"><small>Boven</small><b>${k.kledingmaat ? `maat ${k.kledingmaat}` : '–'}</b>
+      <div class="maat"><small>Boven</small><b>${k.kledingmaat ? `maat ${bovenTekst(k)}` : '–'}</b>
         <small>${k.kledingmaat ? `sinds ${datumLang(k.kleding_sinds)}` : 'nog niet ingevuld'}</small>
         ${k.kledingmaat && vk ? `<button class="knop licht" data-kk="op" data-id="${k.id}" data-soort="kleding" aria-label="Bovenmaat van ${esc(k.naam)} naar ${vk}">Naar ${vk}</button>` : ''}</div>
-      <div class="maat"><small>Onder</small><b>${k.ondermaat ? `maat ${k.ondermaat}` : '–'}</b>
+      <div class="maat"><small>Onder</small><b>${k.ondermaat ? `maat ${onderTekst(k)}` : '–'}</b>
         <small>${k.ondermaat ? `sinds ${datumLang(k.onder_sinds)}` : 'nog niet ingevuld'}</small>
         ${k.ondermaat && vo ? `<button class="knop licht" data-kk="op" data-id="${k.id}" data-soort="onder" aria-label="Ondermaat van ${esc(k.naam)} naar ${vo}">Naar ${vo}</button>` : ''}</div>
       <div class="maat"><small>Schoenen</small><b>${k.schoenmaat ? `maat ${schoenTekst(k.schoenmaat)}` : '–'}</b>
@@ -88,16 +104,21 @@ export async function scherm(ctx) {
     ${oud ? `<p class="stand">Geen verbinding. Dit is de stand van ${new Date(oud).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.</p>` : ''}`;
 }
 
+const opties = (waarde) => KLEDINGMATEN.map((m) => `<option value="${m}" ${Number(waarde) === m ? 'selected' : ''}>${m}</option>`).join('');
+const maatVelden = (label, naam, van, tot, uitleg) => `<div class="rij">
+      <label class="veld">${label}<select name="${naam}"><option value="">Weet ik niet</option>${opties(van)}</select><small>${uitleg}</small></label>
+      <label class="veld">t/m<select name="${naam}_tot"><option value="">Alleen deze maat</option>${opties(tot)}</select></label>
+    </div>`;
+
 export function vel(ctx, k) {
   const nieuw = !k;
   k = k || { naam: '', kledingmaat: null, ondermaat: null, schoenmaat: null, kleuren: '', stijl: '', merken: '', liever_niet: '' };
   ctx.vel.innerHTML = `<form data-form="kind" ${nieuw ? '' : `data-id="${k.id}"`} novalidate>
     <h2 id="velKop">${nieuw ? 'Kind toevoegen' : esc(k.naam) + ' wijzigen'}</h2>
     <label class="veld">Voornaam of bijnaam<input name="naam" required maxlength="30" autocomplete="off" value="${esc(k.naam)}"></label>
-    <div class="rij">
-      <label class="veld">Bovenmaat<select name="kledingmaat"><option value="">Weet ik niet</option>${KLEDINGMATEN.map((m) => `<option value="${m}" ${Number(k.kledingmaat) === m ? 'selected' : ''}>${m}</option>`).join('')}</select><small>Shirts, truien, jassen</small></label>
-      <label class="veld">Ondermaat<select name="ondermaat"><option value="">Weet ik niet</option>${KLEDINGMATEN.map((m) => `<option value="${m}" ${Number(k.ondermaat) === m ? 'selected' : ''}>${m}</option>`).join('')}</select><small>Broeken</small></label>
-    </div>
+    ${maatVelden('Bovenmaat', 'kledingmaat', k.kledingmaat, k.kledingmaat_tot, 'Shirts, truien, jassen')}
+    ${maatVelden('Ondermaat', 'ondermaat', k.ondermaat, k.ondermaat_tot, 'Broeken')}
+    <p class="klein" style="margin:-4px 0 10px">Tussen twee maten in, zoals 110/116? Kies 110 t/m 116.</p>
     <div class="rij">
       <label class="veld">Schoenmaat<input name="schoenmaat" inputmode="decimal" maxlength="4" placeholder="31" value="${k.schoenmaat ? schoenTekst(k.schoenmaat) : ''}"><small>Halve maten mag: 31,5</small></label>
     </div>
@@ -118,18 +139,25 @@ export async function bewaarKind(f) {
   if (!naam) { f.naam.focus(); throw new Error('Vul een voornaam of bijnaam in.'); }
   const km = f.kledingmaat.value ? Number(f.kledingmaat.value) : null;
   const om = f.ondermaat.value ? Number(f.ondermaat.value) : null;
+  const tot = (veld, van) => {
+    const t = f[veld + '_tot'].value ? Number(f[veld + '_tot'].value) : null;
+    if (t === null || van === null || t === van) return null;
+    if (t < van) { f[veld + '_tot'].focus(); throw new Error('De maat bij t/m moet groter zijn dan de eerste maat.'); }
+    return t;
+  };
+  const kt = tot('kledingmaat', km), ot = tot('ondermaat', om);
   const sm = leesGetal(f.schoenmaat.value);
   if (sm !== null && !(sm >= 15 && sm <= 48 && Number.isInteger(sm * 2))) { f.schoenmaat.focus(); throw new Error('Schoenmaat: tussen 15 en 48, eventueel met ,5.'); }
   const rij = {
-    naam, kledingmaat: km, ondermaat: om, schoenmaat: sm,
+    naam, kledingmaat: km, kledingmaat_tot: kt, ondermaat: om, ondermaat_tot: ot, schoenmaat: sm,
     kleuren: f.kleuren.value.trim() || null, stijl: f.stijl.value.trim() || null,
     merken: f.merken.value.trim() || null, liever_niet: f.liever_niet.value.trim() || null
   };
   const oud = kinderen.find((x) => x.id === f.dataset.id);
   if (oud) {
     // Andere maat: de klok voor de maatcontrole begint opnieuw.
-    if (Number(oud.kledingmaat) !== Number(km)) rij.kleding_sinds = vandaag();
-    if (Number(oud.ondermaat) !== Number(om)) rij.onder_sinds = vandaag();
+    if (Number(oud.kledingmaat) !== Number(km) || Number(oud.kledingmaat_tot) !== Number(kt)) rij.kleding_sinds = vandaag();
+    if (Number(oud.ondermaat) !== Number(om) || Number(oud.ondermaat_tot) !== Number(ot)) rij.onder_sinds = vandaag();
     if (Number(oud.schoenmaat) !== Number(sm)) rij.schoen_sinds = vandaag();
     await api.wijzig('kk_kinderen', 'id=eq.' + oud.id, rij);
   } else {
@@ -150,10 +178,17 @@ export async function klik(el, ctx) {
   try {
     if (doe === 'op') {
       const s = el.dataset.soort, v = VELD[s];
-      const naar = s === 'schoen' ? volgendeSchoen(k.schoenmaat) : volgendeKleding(k[v[0]]);
-      if (naar === null) return false;
-      await api.wijzig('kk_kinderen', 'id=eq.' + k.id, { [v[0]]: naar, [v[1]]: vandaag() });
-      meld(`${k.naam}: ${v[2]} nu maat ${s === 'schoen' ? schoenTekst(naar) : naar}`);
+      if (s === 'schoen') {
+        const naar = volgendeSchoen(k.schoenmaat);
+        if (naar === null) return false;
+        await api.wijzig('kk_kinderen', 'id=eq.' + k.id, { schoenmaat: naar, schoen_sinds: vandaag() });
+        meld(`${k.naam}: schoenen nu maat ${schoenTekst(naar)}`);
+        return true;
+      }
+      const n = verder(k[v[0]], k[v[0] + '_tot']);
+      if (!n) return false;
+      await api.wijzig('kk_kinderen', 'id=eq.' + k.id, { [v[0]]: n.van, [v[0] + '_tot']: n.tot, [v[1]]: vandaag() });
+      meld(`${k.naam}: ${v[2]} nu maat ${maatTekst(n.van, n.tot)}`);
       return true;
     }
     if (doe === 'past') {

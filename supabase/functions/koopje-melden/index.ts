@@ -77,18 +77,22 @@ async function aanbiedingen(db: SupabaseClient, datum: string) {
 }
 
 const MAANDEN: Record<string, number> = { kleding: 6, onder: 6, schoen: 4 };
+const MATEN = [50, 56, 62, 68, 74, 80, 86, 92, 98, 104, 110, 116, 122, 128, 134, 140, 146, 152, 158, 164, 170, 176];
+// 110 t/m 116 → "110/116", 110 t/m 122 → "110–122".
+const maat = (van: number | null, tot: number | null) =>
+  !van ? "" : !tot || tot === van ? String(van) : `${van}${MATEN.find((m) => m > van) === tot ? "/" : "–"}${tot}`;
 function maandenSinds(d: string, datum: string) {
   const [ay, am, ad] = d.split("-").map(Number), [by, bm, bd] = datum.split("-").map(Number);
   return (by - ay) * 12 + (bm - am) - (bd < ad ? 1 : 0);
 }
 async function maatControles(db: SupabaseClient, datum: string) {
-  const { data } = await db.from("kk_kinderen").select("id,naam,kledingmaat,ondermaat,schoenmaat,kleding_sinds,onder_sinds,schoen_sinds");
+  const { data } = await db.from("kk_kinderen").select("id,naam,kledingmaat,kledingmaat_tot,ondermaat,ondermaat_tot,schoenmaat,kleding_sinds,onder_sinds,schoen_sinds");
   const uit: { sleutel: string; tekst: string }[] = [];
   for (const k of data ?? []) {
     if (k.kledingmaat && maandenSinds(k.kleding_sinds, datum) >= MAANDEN.kleding)
-      uit.push({ sleutel: `maat:${k.id}:kleding:${k.kleding_sinds}`, tekst: `Past bovenmaat ${k.kledingmaat} van ${k.naam} nog?` });
+      uit.push({ sleutel: `maat:${k.id}:kleding:${k.kleding_sinds}`, tekst: `Past bovenmaat ${maat(k.kledingmaat, k.kledingmaat_tot)} van ${k.naam} nog?` });
     if (k.ondermaat && maandenSinds(k.onder_sinds, datum) >= MAANDEN.onder)
-      uit.push({ sleutel: `maat:${k.id}:onder:${k.onder_sinds}`, tekst: `Past ondermaat ${k.ondermaat} van ${k.naam} nog?` });
+      uit.push({ sleutel: `maat:${k.id}:onder:${k.onder_sinds}`, tekst: `Past ondermaat ${maat(k.ondermaat, k.ondermaat_tot)} van ${k.naam} nog?` });
     if (k.schoenmaat && maandenSinds(k.schoen_sinds, datum) >= MAANDEN.schoen)
       uit.push({ sleutel: `maat:${k.id}:schoen:${k.schoen_sinds}`, tekst: `Past schoenmaat ${String(Number(k.schoenmaat)).replace(".", ",")} van ${k.naam} nog?` });
   }
@@ -123,7 +127,7 @@ async function ronde(db: SupabaseClient, forceer = false) {
   // Seizoen dat deze maand begint (alleen als er kinderen zijn).
   const [{ data: inst }, { data: kids }] = await Promise.all([
     db.from("kp_instellingen").select("waarde").eq("sleutel", "seizoenen").maybeSingle(),
-    db.from("kk_kinderen").select("naam,kledingmaat,ondermaat,schoenmaat")]);
+    db.from("kk_kinderen").select("naam,kledingmaat,kledingmaat_tot,ondermaat,ondermaat_tot,schoenmaat")]);
   const maand = Number(datum.slice(5, 7)), jaar = datum.slice(0, 4);
   const kalender: Seizoen[] = Array.isArray(inst?.waarde) ? inst!.waarde as Seizoen[] : SEIZOENEN;
   const beginnend = (kids ?? []).length ? kalender.filter((s) => s.aan && s.van === maand) : [];
@@ -199,7 +203,7 @@ async function ronde(db: SupabaseClient, forceer = false) {
         const schoen = s.categorieen.some((c) => c === "schoenen" || c === "laarzen");
         const onder = s.categorieen.includes("broeken");
         const kleding = s.categorieen.some((c) => c !== "schoenen" && c !== "laarzen" && c !== "broeken");
-        const maten = (kids ?? []).map((k) => `${k.naam}: ${[kleding && k.kledingmaat ? (onder ? "boven " : "maat ") + k.kledingmaat : "", onder && k.ondermaat ? "onder " + k.ondermaat : "", schoen && k.schoenmaat ? "schoen " + String(Number(k.schoenmaat)).replace(".", ",") : ""].filter(Boolean).join(", ") || "maat nog leeg"}`);
+        const maten = (kids ?? []).map((k) => `${k.naam}: ${[kleding && k.kledingmaat ? (onder ? "boven " : "maat ") + maat(k.kledingmaat, k.kledingmaat_tot) : "", onder && k.ondermaat ? "onder " + maat(k.ondermaat, k.ondermaat_tot) : "", schoen && k.schoenmaat ? "schoen " + String(Number(k.schoenmaat)).replace(".", ",") : ""].filter(Boolean).join(", ") || "maat nog leeg"}`);
         uit["seizoen_" + s.id] = await stuurAan(db, g, {
           titel: `Seizoen: ${s.naam}`,
           tekst: `Past het nog?\n${maten.slice(0, 4).join("\n")}\nZet wat nodig is op de wensenlijst.`,
