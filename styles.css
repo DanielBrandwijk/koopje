@@ -280,3 +280,8 @@ details.kaart > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .onderdelen a { font-size: .9rem; padding: 0 4px; white-space: nowrap; }
 .prijsregel { margin: 4px 0; font-variant-numeric: tabular-nums; }
 .prijsregel small { display: inline; color: var(--zacht); font-weight: 400; }
+.bonregel .gekoppeld { color: var(--groen); font-weight: 600; }
+.afklijst { margin-bottom: 12px; }
+.afkrij { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rand); }
+.afkrij:first-child { border-top: 0; }
+.afkrij .tekst { flex: 1; min-width: 0; overflow-wrap: anywhere; }

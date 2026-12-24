@@ -1139,7 +1139,7 @@ document.addEventListener('submit', (e) => {
   }
   if (f.dataset.form === 'bonregel' || f.dataset.form === 'bonkop' || f.dataset.form === 'apparaat') {
     const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
-    (f.dataset.form === 'apparaat' ? ap.formulier(f) : bn.formulier(f)).then(() => { vel.close(); meld('Opgeslagen'); route(); })
+    (f.dataset.form === 'apparaat' ? ap.formulier(f) : bn.formulier(f)).then((tekst) => { vel.close(); meld(typeof tekst === 'string' ? tekst : 'Opgeslagen'); route(); })
       .catch((err) => { if (err.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); } f.querySelector('.foutregel').textContent = err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message; })
       .finally(() => { knop.disabled = false; });
     return;

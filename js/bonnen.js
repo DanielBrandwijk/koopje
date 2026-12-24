@@ -1,9 +1,10 @@
 // Bonnen, stap B1: bon fotograferen of delen, op de telefoon zelf lezen, nakijken en verbeteren.
+// Stap B2: afkortingen per winkel onthouden en bonregels aan je producten koppelen.
 // Foto's van boodschappenbonnen verlaten de telefoon niet; bonnen van aankopen gaan als garantiebewijs naar de afgeschermde opslag.
 import * as api from './api.js';
 import * as lezer from './bonlezer.js';
 import * as ap from './apparaten.js';
-import { esc, euro, meld, lees, bewaar, leesGetal, getalTekst } from './hulp.js';
+import { esc, euro, meld, lees, bewaar, leesGetal, getalTekst, plat } from './hulp.js';
 
 const MAX_DELEN = 10;     // zoveel stukken mag één bon zijn
 const GARANTIE_ZIJDE = 2200; // garantiebewijs: scherp genoeg, niet te groot
@@ -19,6 +20,25 @@ const plusDagen = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('sv
 const datumLang = (d) => (d ? new Date(d + 'T12:00').toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : 'datum onbekend');
 const maandNaam = (d) => (d ? new Date(d + 'T12:00').toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' }) : 'Zonder datum');
 const SOORT = { artikel: 'Artikel', korting: 'Korting', statiegeld: 'Statiegeld', retour: 'Statiegeld ingeleverd', overig: 'Overig' };
+const producten = () => lees('producten', []);
+const productNaam = (id) => { const p = producten().find((x) => x.id === id); return p ? p.naam + (p.variant ? ' ' + p.variant : '') : null; };
+const kanLeren = (r) => r && r.sleutel && bon && bon.winkel_code && bon.winkel_code !== 'overig';
+
+// Welke producten lijken op deze bonregel? Bonnen korten af ("HV MELK"), dus ook woordbegin telt.
+const woorden = (t) => plat(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+export function suggesties(tekst, max = 5) {
+  const bw = [...new Set(woorden(tekst))].filter((w) => !/^\d+$/.test(w));
+  if (!bw.length) return [];
+  return producten().filter((p) => p.actief !== false).map((p) => {
+    const pw = woorden([p.naam, p.variant, p.merk, p.zoekterm].filter(Boolean).join(' '));
+    let score = 0;
+    for (const w of bw) {
+      if (pw.includes(w)) score += 2;
+      else if (pw.some((x) => (w.length >= 2 && x.startsWith(w)) || (x.length >= 3 && w.startsWith(x)))) score += 1;
+    }
+    return { p, score: score / Math.sqrt(pw.length || 1) };
+  }).filter((x) => x.score >= 0.9).sort((a, b) => b.score - a.score).slice(0, max).map((x) => x.p);
+}
 const verschil = (b) => (b.totaal === null ? null : Math.round((Number(b.som_regels) - Number(b.totaal)) * 100) / 100);
 
 /* ---------- Lijst met bonnen ---------- */
@@ -214,7 +234,7 @@ function regelKnop(r) {
   const sub = [r.bontekst && r.bontekst !== r.omschrijving ? r.bontekst : '', hoeveelheid(r)].filter(Boolean).join(' · ');
   const label = r.soort === 'statiegeld' || r.soort === 'retour' ? `<span class="label blauw">${SOORT[r.soort]}</span>` : r.soort === 'overig' ? '<span class="label let">Overig</span>' : '';
   return `<button class="bonregel ${r.soort}${r.twijfel ? ' twijfel' : ''}" data-bon="regel" data-id="${r.id}">
-    <span class="tekst"><b>${esc(r.omschrijving || r.bontekst)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${label}${r.twijfel ? '<small class="twijfeltekst">Niet zeker gelezen: klopt dit?</small>' : ''}</span>
+    <span class="tekst"><b>${esc(r.omschrijving || r.bontekst)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${label}${r.product_id && productNaam(r.product_id) ? `<small class="gekoppeld">✓ ${esc(productNaam(r.product_id))}</small>` : ''}${r.twijfel ? '<small class="twijfeltekst">Niet zeker gelezen: klopt dit?</small>' : ''}</span>
     <span class="bedrag">${euro(r.bedrag)}</span></button>`;
 }
 
@@ -244,11 +264,33 @@ export async function bonScherm(ctx) {
         ${bon.soort === 'aankoop' ? `<label class="knop licht">${bon.fotos.length ? '+ Nog een bewijs' : 'Bon bewaren als garantiebewijs'}<input type="file" accept="image/*,application/pdf" data-bonkies="garantie" hidden></label>` : ''}</div>
     </section>
     <h2 class="groepkop">${regels.length} regels</h2>
+    ${koppelStand()}
     <section class="kaart">${regels.map(regelKnop).join('') || '<p class="leegte">Geen regels gelezen.</p>'}
       <button class="knop licht breed" data-bon="nieuweregel">+ Regel toevoegen</button></section>
     ${apparatenBlok}
     ${bon.status === 'controle' ? '<button class="knop breed" data-bon="klaar">Klaar met nakijken</button>' : '<p class="klein">Nagekeken.</p>'}
     <button class="knop licht breed gevaar" data-bon="wis">Bon verwijderen</button>`;
+}
+
+function koppelStand() {
+  const art = regels.filter((r) => r.soort === 'artikel');
+  if (!art.length || bon.soort === 'aankoop') return '';
+  const n = art.filter((r) => r.product_id).length;
+  return `<p class="klein">${n} van ${art.length} artikelen gekoppeld aan je producten.${n < art.length ? ' Tik op een regel om hem te koppelen; Koopje onthoudt het voor ' + esc(lezer.winkelNaam(bon.winkel_code)) + '.' : ''}</p>`;
+}
+
+function productKeuze(r) {
+  const alle = producten().filter((p) => p.actief !== false || p.id === r.product_id).slice().sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  if (!alle.length) return '';
+  const tip = suggesties([r.omschrijving, r.bontekst].join(' ')).filter((p) => p.id !== r.product_id);
+  const naam = (p) => esc(p.naam + (p.variant ? ' ' + p.variant : ''));
+  const huidig = r.product_id ? alle.find((p) => p.id === r.product_id) : null;
+  return `<label class="veld">Hoort bij product<select name="product">
+      <option value="">Geen (geen vast product)</option>
+      ${huidig ? `<option value="${huidig.id}" selected>${naam(huidig)}</option>` : ''}
+      ${tip.length ? `<optgroup label="Lijkt op">${tip.map((p) => `<option value="${p.id}">${naam(p)}</option>`).join('')}</optgroup>` : ''}
+      <optgroup label="Alle producten">${alle.filter((p) => p.id !== r.product_id).map((p) => `<option value="${p.id}">${naam(p)}</option>`).join('')}</optgroup>
+    </select><small>Zo telt deze aankoop mee in de prijsgeschiedenis van het product.</small></label>`;
 }
 
 function regelVel(ctx, r) {
@@ -259,6 +301,7 @@ function regelVel(ctx, r) {
     <h2 id="velKop">${nieuw ? 'Regel toevoegen' : 'Regel nakijken'}</h2>
     ${r.bontekst ? `<p class="klein">Op de bon: <b>${esc(r.bontekst)}</b></p>` : ''}
     <label class="veld">Omschrijving<input name="omschrijving" required maxlength="120" value="${esc(r.omschrijving)}"></label>
+    ${productKeuze(r)}
     <label class="veld">Soort<select name="soort">${Object.entries(SOORT).map(([k, l]) => `<option value="${k}" ${r.soort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <div class="rij">
       <label class="veld">Aantal<input name="aantal" inputmode="decimal" value="${esc(getalTekst(r.aantal, 3))}"></label>
@@ -266,6 +309,7 @@ function regelVel(ctx, r) {
     </div>
     <label class="veld">Bedrag van de regel<input name="bedrag" inputmode="decimal" required value="${r.bedrag === '' ? '' : esc(getalTekst(Math.abs(r.bedrag)))}" placeholder="0,00">
       <small>${neg ? 'Korting en ingeleverd statiegeld tellen vanzelf als min.' : 'Bij korting of ingeleverd statiegeld telt het vanzelf als min.'}</small></label>
+    ${!nieuw && kanLeren(r) ? `<label class="vink"><input type="checkbox" name="onthoud" checked> Onthoud voor ${esc(lezer.winkelNaam(bon.winkel_code))}: „${esc(r.bontekst)}” is voortaan deze omschrijving${producten().length ? ' en dit product' : ''}</label>` : ''}
     <p class="foutregel" role="alert"></p>
     <div class="knoppen"><button type="button" class="knop licht" data-doe="sluit">Annuleren</button>
       ${nieuw ? '' : '<button type="button" class="knop licht gevaar" data-bon="regelwis">Verwijderen</button>'}<button class="knop">Opslaan</button></div>
@@ -291,7 +335,10 @@ function kopVel(ctx) {
 
 export async function formulier(f) {
   if (f.dataset.form === 'bonregel') {
-    const omschrijving = f.omschrijving.value.trim();
+    const oud = regels.find((x) => x.id === f.dataset.id);
+    let omschrijving = f.omschrijving.value.trim();
+    // Net gekoppeld en de gelezen omschrijving niet aangepast: dan de naam van het product gebruiken.
+    if (oud && !oud.product_id && f.product?.value && omschrijving === oud.omschrijving) omschrijving = productNaam(f.product.value) || omschrijving;
     const soort = f.soort.value;
     const aantal = leesGetal(f.aantal.value) ?? 1;
     let bedrag = leesGetal(f.bedrag.value);
@@ -300,9 +347,20 @@ export async function formulier(f) {
     if (bedrag === null || Number.isNaN(bedrag) || Math.abs(bedrag) >= 100000) throw new Error('Vul het bedrag in, bijvoorbeeld 2,49.');
     bedrag = soort === 'korting' || soort === 'retour' ? -Math.abs(bedrag) : Math.abs(bedrag);
     const eenheid = f.eenheid.value;
+    const product_id = f.product ? f.product.value || null : undefined;
     const velden = { omschrijving, soort, aantal, eenheid, bedrag, twijfel: false, eenheidsprijs: aantal !== 1 && soort === 'artikel' ? Math.round((bedrag / aantal) * 1000) / 1000 : null };
-    if (f.dataset.id) await api.wijzig('kp_bonregels', 'id=eq.' + f.dataset.id, velden);
-    else await api.voegToe('kp_bonregels', { ...velden, bon_id: bon.id, bontekst: '', volgorde: regels.reduce((m, r) => Math.max(m, r.volgorde), 0) + 1 });
+    if (product_id !== undefined) velden.product_id = product_id;
+    if (!f.dataset.id) {
+      await api.voegToe('kp_bonregels', { ...velden, bon_id: bon.id, bontekst: '', volgorde: regels.reduce((m, r) => Math.max(m, r.volgorde), 0) + 1 });
+      return;
+    }
+    await api.wijzig('kp_bonregels', 'id=eq.' + f.dataset.id, velden);
+    const r = regels.find((x) => x.id === f.dataset.id);
+    if (f.onthoud?.checked && kanLeren(r)) {
+      const al = await api.haal('kp_afkortingen', `select=keer&winkel_code=eq.${bon.winkel_code}&sleutel=eq.${encodeURIComponent(r.sleutel)}`);
+      await api.bewaarRij('kp_afkortingen', { winkel_code: bon.winkel_code, sleutel: r.sleutel, omschrijving, product_id: velden.product_id ?? r.product_id ?? null, soort, keer: (al[0]?.keer || 0) + 1 }, 'winkel_code,sleutel');
+      return `Onthouden voor ${lezer.winkelNaam(bon.winkel_code)}`;
+    }
     return;
   }
   if (f.dataset.form === 'bonkop') {
@@ -332,6 +390,11 @@ export async function klik(el, ctx) {
   if (wat === 'regel') { regelVel(ctx, regels.find((r) => r.id === el.dataset.id)); return false; }
   if (wat === 'nieuweregel') { regelVel(ctx, null); return false; }
   if (wat === 'kop') { kopVel(ctx); return false; }
+  if (wat === 'afkortingen') { await afkortingenVel(ctx); return false; }
+  if (wat === 'afkwis') {
+    await api.verwijder('kp_afkortingen', `winkel_code=eq.${encodeURIComponent(el.dataset.w)}&sleutel=eq.${encodeURIComponent(el.dataset.s)}`);
+    meld('Vergeten'); await afkortingenVel(ctx); return false;
+  }
   if (wat === 'foto') {
     const venster = window.open('', '_blank'); // meteen openen, anders blokkeert de browser het
     try { const u = await api.tekenBestand(OPSLAG, el.dataset.pad); if (venster) venster.location = u; else location.href = u; }
@@ -364,9 +427,27 @@ export async function klik(el, ctx) {
   return false;
 }
 
+/* ---------- Geleerde afkortingen ---------- */
+async function afkortingenVel(ctx) {
+  const lijst = await api.haal('kp_afkortingen', 'select=winkel_code,sleutel,omschrijving,product_id,keer&order=winkel_code.asc,sleutel.asc&limit=2000');
+  const per = new Map();
+  for (const a of lijst) per.set(a.winkel_code, [...(per.get(a.winkel_code) || []), a]);
+  ctx.vel.innerHTML = `<h2 id="velKop">Geleerde afkortingen</h2>
+    ${lijst.length ? '' : '<p class="leegte">Nog niets geleerd. Verbeter een regel op een bon en laat "Onthoud" aan staan.</p>'}
+    ${[...per].map(([w, l]) => `<h3>${esc(lezer.winkelNaam(w))} (${l.length})</h3>
+      <div class="afklijst">${l.map((a) => `<div class="afkrij"><span class="tekst"><b>${esc(a.sleutel.toUpperCase())}</b>
+        <small>→ ${esc(a.omschrijving)}${a.product_id && productNaam(a.product_id) ? ' · ✓ ' + esc(productNaam(a.product_id)) : ''}</small></span>
+        <button type="button" class="knop-rond" data-bon="afkwis" data-w="${esc(w)}" data-s="${esc(a.sleutel)}" aria-label="${esc(a.sleutel)} vergeten">✕</button></div>`).join('')}</div>`).join('')}
+    <p class="klein">Vergeten verandert eerdere bonnen niet; nieuwe bonnen worden dan weer gewoon gelezen.</p>
+    <div class="knoppen"><button type="button" class="knop" data-doe="sluit">Sluiten</button></div>`;
+  if (!ctx.vel.open) ctx.vel.showModal();
+}
+
 /* ---------- Instelling ---------- */
 export function instellingBlok() {
   return `<section class="kaart vol"><h2>Bonnen</h2>
+    <p class="klein">Koopje onthoudt per winkel wat afkortingen op de bon betekenen en bij welk product ze horen.</p>
+    <button type="button" class="knop licht" data-bon="afkortingen">Geleerde afkortingen</button>
     <p class="klein">Bonnen worden op je telefoon gelezen: foto's van boodschappenbonnen gaan nergens heen. Bonnen van aankopen (apparaten en dergelijke) bewaart Koopje in een afgeschermde opslag als garantiebewijs. Betaal- en klantgegevens worden nooit bewaard.</p></section>`;
 }
 

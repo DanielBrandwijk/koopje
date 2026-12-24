@@ -142,6 +142,7 @@ const WINKELS = [
   ['ikea', 'IKEA', /\bikea\b/i], ['gamma', 'GAMMA', /\bgamma\b/i], ['praxis', 'Praxis', /\bpraxis\b/i], ['karwei', 'Karwei', /karwei/i],
   ['blokker', 'Blokker', /blokker/i],
 ];
+export const winkelNaam = (code) => (WINKELS.find(([c]) => c === code) || [null, 'Overige winkel'])[1];
 const AANKOOP_WINKELS = ['coolblue', 'bol', 'mediamarkt', 'ikea', 'gamma', 'praxis', 'karwei', 'blokker'];
 
 // Bedragen: 1,39  -1,25  1,25-  € 4,98. Niet: 0,842 (gewicht), 23.12.26 (datum).

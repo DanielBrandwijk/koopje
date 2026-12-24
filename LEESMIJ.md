@@ -87,3 +87,10 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Delen van een link met Koopje vraagt nu: Techniek volgen of Wens kinderkleding.
 - Op zaterdag (eigen meldingsuur) een herinnering voor artikelen die een week niet bekeken zijn (`koopje-melden` v7, sleutel `techniek:<datum>`).
 - Prijzen worden niet automatisch opgehaald: dat komt met T2 (feeds van Coolblue/bol), na goedkeuring bij de affiliatenetwerken.
+
+## Bonnen: afkortingen en koppelen (B2)
+- Tik op een bonregel: kies bij **Hoort bij product** een van je producten (bovenaan staan de producten die erop lijken).
+- Laat **Onthoud voor <winkel>** aan: Koopje onthoudt dan wat die tekst op de bon betekent. Op volgende bonnen van die winkel is de regel meteen goed ingevuld en gekoppeld, en eerdere bonnen worden ook bijgewerkt.
+- Staat er door een leesfoutje bijna dezelfde tekst, dan vult Koopje hem ook in, maar oranje, zodat je even controleert.
+- Bovenaan de regels staat hoeveel artikelen al gekoppeld zijn.
+- Instellingen › Bonnen › **Geleerde afkortingen**: bekijken en vergeten (✕).
