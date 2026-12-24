@@ -1,8 +1,8 @@
 // Zorgt dat de app installeerbaar is en ook zonder internet opent.
-const CACHE = 'koopje-v8';
+const CACHE = 'koopje-v9';
 const BESTANDEN = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
-  './js/app.js', './js/api.js', './js/hulp.js', './js/thema.js', './js/live.js', './js/meldingen.js', './js/kinderen.js', './js/kleding.js',
+  './js/app.js', './js/api.js', './js/hulp.js', './js/thema.js', './js/live.js', './js/meldingen.js', './js/kinderen.js', './js/kleding.js', './js/bonnen.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/badge-96.png'
 ];
 
@@ -20,8 +20,27 @@ self.addEventListener('activate', (e) => {
 });
 
 // Eerst het netwerk, zodat updates direct doorkomen; na 4 seconden of zonder verbinding de bewaarde versie.
+// Delen › Koopje: bestanden (bon) of een link (wens). Bestanden even bewaren voor de app.
+async function ontvangDelen(req) {
+  const fd = await req.formData();
+  const naar = (pad) => Response.redirect(new URL(pad, self.registration.scope).href, 303);
+  const bestanden = fd.getAll('bestanden').filter((f) => f && typeof f !== 'string' && f.size);
+  if (bestanden.length) {
+    const c = await caches.open('koopje.gedeeld');
+    for (const k of await c.keys()) await c.delete(k);
+    for (const [i, f] of bestanden.slice(0, 10).entries()) {
+      await c.put(`./gedeeld/${i}`, new Response(f, { headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Naam': encodeURIComponent(f.name || '') } }));
+    }
+    return naar('./?gedeeld=bon#/bonnen');
+  }
+  const p = new URLSearchParams();
+  for (const k of ['titel', 'tekst', 'link']) { const v = fd.get(k); if (v) p.set(k, String(v).slice(0, 2000)); }
+  return naar('./?' + p);
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
+  if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/delen')) return e.respondWith(ontvangDelen(req));
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

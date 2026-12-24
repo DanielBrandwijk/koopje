@@ -3,6 +3,7 @@
 // en meteen een melding als iets (of alleen een favoriet) onder de koopprijs komt (alleen overdag).
 // Kinderkleding: op hetzelfde uur een maatcontrole (6 maanden kleding, 4 maanden schoenen dezelfde maat).
 // Op zaterdag (zelfde uur): wensenlijst weer even bekijken, als er iets langer dan een week niet bekeken is.
+// Bonfoto's waarvan de bewaartermijn voorbij is: elk uur weggooien.
 // Een ingelogd lid kan met {test:true} een testmelding naar de eigen telefoons sturen.
 // De verzendfunctie stuurAan() is ook bedoeld voor het onderdeel Kinderkleding.
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -81,6 +82,15 @@ async function maatControles(db: SupabaseClient, datum: string) {
       uit.push({ sleutel: `maat:${k.id}:schoen:${k.schoen_sinds}`, tekst: `Past schoenmaat ${String(Number(k.schoenmaat)).replace(".", ",")} van ${k.naam} nog?` });
   }
   return uit;
+}
+
+async function ruimFotosOp(db: SupabaseClient, datum: string) {
+  const { data } = await db.from("kp_bonnen").select("id,fotos").lt("foto_tot", datum).neq("fotos", "{}").limit(200);
+  for (const b of data ?? []) {
+    const { error } = await db.storage.from("koopje-bonnen").remove(b.fotos);
+    if (!error) await db.from("kp_bonnen").update({ fotos: [], foto_tot: null }).eq("id", b.id);
+  }
+  return (data ?? []).length;
 }
 
 const regel = ({ a, p }: { a: Record<string, any>; p: Record<string, any> }) =>
@@ -173,7 +183,8 @@ Deno.serve(async (req) => {
     if (!ok) return new Response("Geen toegang", { status: 401 });
     try {
       const body = await req.json().catch(() => ({}));
-      const r = await ronde(db, body?.forceer === true);
+      const opgeruimd = await ruimFotosOp(db, nlNu().datum).catch((e) => { console.log("opruimen mislukt", String(e)); return 0; });
+      const r = { ...(await ronde(db, body?.forceer === true)), opgeruimd };
       console.log(JSON.stringify(r));
       return Response.json(r);
     } catch (e) {

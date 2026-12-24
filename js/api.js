@@ -33,7 +33,7 @@ async function vraag(pad, { method = 'GET', body, bestand, headers = {}, token }
   let data = null;
   try { data = tekst ? JSON.parse(tekst) : null; } catch (e) { data = null; }
   if (!res.ok) {
-    throw Object.assign(new Error((data && (data.msg || data.message || data.error_description)) || 'Er ging iets mis (' + res.status + ').'),
+    throw Object.assign(new Error((data && (data.fout || data.msg || data.message || data.error_description)) || 'Er ging iets mis (' + res.status + ').'),
       { status: res.status, code: data && (data.error_code || data.code) });
   }
   return data;
@@ -97,6 +97,18 @@ export async function verwijderStil(tabel, filter) {
 export async function bewaarRij(tabel, rij, sleutel) {
   const Prefer = 'return=representation,resolution=merge-duplicates';
   return (await vraag(`/rest/v1/${tabel}?on_conflict=${sleutel}`, { method: 'POST', body: rij, headers: { Prefer }, token: await geldigToken() }))[0];
+}
+// Eigen serverfuncties (Supabase Edge Functions).
+export async function functie(naam, body) {
+  return vraag('/functions/v1/' + naam, { method: 'POST', body, token: await geldigToken() });
+}
+// Afgeschermde bestanden: een tijdelijke link om te bekijken, en weggooien.
+export async function tekenBestand(bak, pad, seconden = 600) {
+  const r = await vraag(`/storage/v1/object/sign/${bak}/${pad.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', body: { expiresIn: seconden }, token: await geldigToken() });
+  return url + '/storage/v1' + r.signedURL;
+}
+export async function wisBestanden(bak, paden) {
+  await vraag('/storage/v1/object/' + bak, { method: 'DELETE', body: { prefixes: paden }, token: await geldigToken() });
 }
 // Databasefuncties, bijvoorbeeld: rpc('kp_week', {})
 export async function rpc(naam, args) {

@@ -236,3 +236,35 @@ button.product { width: 100%; font: inherit; color: inherit; text-align: left; b
 .wens .zacht { color: var(--zacht); }
 .wens.af b { text-decoration: line-through; color: var(--zacht); }
 .wensknoppen { display: flex; gap: 6px; align-items: center; flex: none; }
+
+/* Bonnen (B1) */
+.knop-rond.rechts { margin-left: auto; margin-right: 0; }
+.bonrij { display: flex; gap: 12px; align-items: center; min-height: 60px; padding: 10px 0; color: inherit; text-decoration: none; border-top: 1px solid var(--rand); }
+.bonrij:first-child { border-top: 0; }
+.bonrij .tekst, .bonregel .tekst { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bonrij .bedrag, .bonregel .bedrag { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.label.blauw { background: transparent; color: var(--blauw); box-shadow: inset 0 0 0 1px var(--blauw); }
+.bonregel { display: flex; gap: 12px; align-items: flex-start; width: 100%; min-height: 52px; padding: 10px 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--rand); cursor: pointer; }
+.bonregel:first-child { border-top: 0; }
+.bonregel.korting { padding-left: 18px; }
+.bonregel.korting .bedrag { color: var(--groen); }
+.bonregel.twijfel { margin: 0 -10px; padding-left: 10px; padding-right: 10px; width: calc(100% + 20px); background: var(--let); border-radius: 10px; }
+.twijfeltekst { color: var(--tekst) !important; font-weight: 600 !important; }
+.bonstand { padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+.bonstand.goed { background: var(--tint); color: var(--optint); }
+.bonstand.let { background: var(--let); }
+.bontotalen { margin: 8px 0; }
+.bontotalen div { display: flex; justify-content: space-between; padding: 2px 0; }
+.bontotalen dt { color: var(--zacht); }
+.bontotalen dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.knoppen.links { justify-content: flex-start; }
+.knop.gevaar { color: var(--fout); border-color: var(--fout); }
+.knop.breed + .knop.breed { margin-top: 10px; }
+.voorbeelden { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+.voorbeelden figure { position: relative; flex: none; margin: 0; }
+.voorbeelden img { display: block; height: 180px; width: auto; max-width: 140px; object-fit: cover; border-radius: 10px; border: 1px solid var(--rand); }
+.voorbeelden .knop-rond { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; margin: 0; color: #fff; background: rgb(0 0 0 / .55); border: 0; border-radius: 50%; font-size: 1rem; cursor: pointer; }
+.laden { width: 44px; height: 44px; margin: 16px auto; border: 4px solid var(--rand); border-top-color: var(--accent); border-radius: 50%; animation: draai 1s linear infinite; }
+@keyframes draai { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .laden { animation-duration: 3s; } }
+label.knop input[type="file"] { display: none; }

@@ -55,3 +55,14 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
   - per categorie (`kk_volgen`): aan/uit, minimale korting of maximumprijs;
   - zoeklinks in de juiste maat: Vinted-zoekopdracht, of Google met site:-zoeken (geen uitlezen van webshops).
 - Wensen (`kk_wensen`): een link plakken, of delen vanuit een andere app (share_target in het manifest, `?titel=&tekst=&link=`). Op zaterdag een melding als iets langer dan een week niet bekeken is.
+
+## Bonnen (B1)
+- Knop met bonnetje bovenin › `#/bonnen`, één bon op `#/bon/<id>`. Code: `js/bonnen.js`.
+- Uitlezen: edge function `koopje-bon` (Claude Haiku 5.5; klopt de som niet, één tweede poging met Sonnet 5.6). Sleutel: Supabase › Edge Functions › Secrets › `KOOPJE_ANTHROPIC`.
+- Tabellen `kp_bonnen` en `kp_bonregels`. De database telt de regels op (`som_regels`, `klopt`).
+  - Dubbele bon: zelfde winkel, dag, tijd en totaal.
+  - Betaal- en klantgegevens worden gefilterd (opdracht + regex in de functie).
+- Foto's staan in de afgeschermde opslag `koopje-bonnen`.
+  - Aankopen: blijven bewaard.
+  - Boodschappen: weg bij "Klaar", anders na `foto_tot` (koopje-melden ruimt elk uur op). Instelling `bonfoto`: `nooit` of `7`.
+- Delen › Koopje: `share_target` (POST naar `./delen`). De service worker zet bestanden in cache `koopje.gedeeld` en stuurt links door als `?titel=&tekst=&link=`.

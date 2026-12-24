@@ -4,11 +4,13 @@ import * as live from './live.js';
 import * as meldingen from './meldingen.js';
 import * as kk from './kinderen.js';
 import * as kl from './kleding.js';
+import * as bn from './bonnen.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
 const tabs = document.getElementById('tabs');
 const naarInstellingen = document.getElementById('naarInstellingen');
+const naarBonnen = document.getElementById('naarBonnen');
 const onderdelen = document.getElementById('onderdelen');
 const kkCtx = { scherm, get vel() { return vel; }, nr: () => schermNr };
 const vel = document.getElementById('vel');
@@ -909,6 +911,7 @@ async function instellingenScherm() {
     <section class="kaart vol" id="meldBlok"><h2>Meldingen</h2>${blok}</section>
     <section class="kaart vol"><h2>Weergave</h2><p class="klein">Automatisch volgt de instelling van je telefoon.</p>
       <div class="themakeuze" role="group" aria-label="Weergave">${[['', 'Automatisch'], ['licht', 'Licht'], ['donker', 'Donker']].map(([k, l]) => `<button type="button" data-thema="${k}" aria-pressed="${(lees('thema') || '') === k}">${l}</button>`).join('')}</div></section>
+    ${bn.instellingBlok()}
     <section class="kaart vol"><h2>Klantenkaarten</h2><p class="klein">Acties die alleen met een kaart gelden, tellen alleen mee als jullie die kaart hebben. Geldt voor jullie allebei.</p>
       ${[['Bonuskaart', 'AH Bonuskaart'], ['Jumbo', 'Jumbo Extra\'s']].map(([k, l]) => `<label class="vink"><input type="checkbox" data-kaart="${k}" ${kaarten.includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}</section>
     <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
@@ -921,6 +924,7 @@ async function instellingenScherm() {
 function buitenScherm(html) {
   tabs.hidden = true;
   naarInstellingen.hidden = true;
+  naarBonnen.hidden = true;
   onderdelen.hidden = true;
   scherm.innerHTML = `<div class="welkom"><img src="icons/icon-192.png" alt="" width="88" height="88">${html}</div>`;
 }
@@ -939,7 +943,7 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { kinderen: () => kk.scherm(kkCtx), volgen: () => kl.volgScherm(kkCtx), wensen: () => kl.wensScherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
+const PAGINAS = { kinderen: () => kk.scherm(kkCtx), volgen: () => kl.volgScherm(kkCtx), wensen: () => kl.wensScherm(kkCtx), bonnen: () => bn.scherm(kkCtx), bon: () => bn.bonScherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
 const TABS = [
   ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
   ['lijst', 'Lijst', '<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
@@ -949,14 +953,17 @@ const TABS = [
 ];
 // Bovenin: Supermarkt | Kinderkleding. Onthoudt het laatst gebruikte onderdeel.
 const KK_PAGINAS = ['kinderen', 'volgen', 'wensen'];
+// Bonnen horen bij geen van beide: onder het laatst gebruikte onderdeel tonen.
+const BON_PAGINAS = ['bonnen', 'bon'];
+const isKK = (pagina) => KK_PAGINAS.includes(pagina) || (BON_PAGINAS.includes(pagina) && lees('onderdeel') === 'kk');
 const KK_TABS = [
   ['kinderen', 'Kinderen', '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.3"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/>'],
   ['volgen', 'Volgen', '<path d="M7 4h10l-1 4 3 3-5 1v6l-2 2-2-2v-6l-5-1 3-3z"/>'],
   ['wensen', 'Wensen', '<path d="M12 20s-7-4.3-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.7-7 10-7 10z"/>']
 ];
 function zetOnderdeel(pagina) {
-  if (pagina !== 'instellingen') bewaar('onderdeel', KK_PAGINAS.includes(pagina) ? 'kk' : 'super');
-  const kkAan = KK_PAGINAS.includes(pagina);
+  if (pagina !== 'instellingen' && !BON_PAGINAS.includes(pagina)) bewaar('onderdeel', KK_PAGINAS.includes(pagina) ? 'kk' : 'super');
+  const kkAan = isKK(pagina);
   const n = kk.herinneringen().length;
   onderdelen.hidden = pagina === 'instellingen';
   onderdelen.innerHTML = `<a href="#/" ${!kkAan && pagina !== 'instellingen' ? 'aria-current="page"' : ''}>Supermarkt</a>
@@ -967,7 +974,7 @@ function zetTabs() {
   const pagina = scherm.dataset.pagina || '';
   zetOnderdeel(pagina);
   tabs.hidden = pagina === 'instellingen';
-  if (KK_PAGINAS.includes(pagina)) {
+  if (isKK(pagina)) {
     const nk = kk.herinneringen().length, nw = kl.openWensen();
     const tel = (k) => (k === 'kinderen' && nk ? ` <span class="teller" aria-label="${nk} maatcontrole">${nk}</span>` : k === 'wensen' && nw ? ` <span class="teller blauw" aria-label="${nw} wensen">${nw}</span>` : '');
     tabs.innerHTML = KK_TABS.map(([k, l, icoon]) => `<a href="#/${k}" ${pagina === k ? 'aria-current="page"' : ''}>
@@ -989,6 +996,7 @@ async function route() {
   const [pagina = ''] = location.hash.replace(/^#\/?/, '').split('/');
   scherm.dataset.pagina = pagina;
   naarInstellingen.hidden = pagina === 'instellingen';
+  naarBonnen.hidden = BON_PAGINAS.includes(pagina);
   zetTabs();
   try {
     await (PAGINAS[pagina] || weekScherm)();
@@ -1017,8 +1025,17 @@ async function start() {
   live.start(opLiveWijziging);
   meldingen.herstel();
   if (wachtrij.length) verstuurWachtrij();
-  // Gedeeld vanuit een andere app (Delen › Koopje): als wens bewaren.
-  const gedeeld = kl.gedeeld(new URLSearchParams(location.search));
+  const params = new URLSearchParams(location.search);
+  // Gedeelde bon (foto, schermafbeelding of pdf): meteen klaarzetten om uit te lezen.
+  if (params.get('gedeeld') === 'bon') {
+    history.replaceState(null, '', location.pathname + '#/bonnen');
+    await route();
+    const fs = await bn.gedeeldeBestanden().catch(() => []);
+    if (fs.length) bn.gekozen(fs, kkCtx); else meld('Het gedeelde bestand kwam niet aan. Probeer het opnieuw.', true);
+    return;
+  }
+  // Gedeelde link (Delen › Koopje): als wens bewaren.
+  const gedeeld = kl.gedeeld(params);
   if (gedeeld) {
     history.replaceState(null, '', location.pathname + '#/wensen');
     await route();
@@ -1063,6 +1080,14 @@ document.addEventListener('change', async (e) => {
     catch (err) { meld(err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message, true); kl.volgScherm(kkCtx); }
     return;
   }
+  const kies = e.target.closest('[data-bonkies]');
+  if (kies) { const fs = [...kies.files]; kies.value = ''; if (fs.length) bn.gekozen(fs, kkCtx); return; }
+  const bf = e.target.closest('[data-bonfoto]');
+  if (bf) {
+    try { await bn.zetBonfoto(bf.value); meld('Opgeslagen'); }
+    catch (err) { meld(err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message, true); instellingenScherm(); }
+    return;
+  }
   const el = e.target.closest('[data-meldvoorkeur]');
   if (!el) return;
   try { await bewaarVoorkeur(el); } catch (err) { meld(err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message, true); instellingenScherm(); }
@@ -1077,6 +1102,13 @@ document.addEventListener('submit', (e) => {
   if (f.dataset.form === 'wens') {
     const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
     kl.bewaarWens(f).then(() => { vel.close(); meld('Bewaard'); if (location.hash !== '#/wensen') location.hash = '#/wensen'; else route(); })
+      .catch((err) => { if (err.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); } f.querySelector('.foutregel').textContent = err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message; })
+      .finally(() => { knop.disabled = false; });
+    return;
+  }
+  if (f.dataset.form === 'bonregel' || f.dataset.form === 'bonkop') {
+    const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
+    bn.formulier(f).then(() => { vel.close(); meld('Opgeslagen'); route(); })
       .catch((err) => { if (err.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); } f.querySelector('.foutregel').textContent = err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message; })
       .finally(() => { knop.disabled = false; });
     return;
@@ -1096,7 +1128,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
@@ -1104,6 +1136,7 @@ document.addEventListener('click', async (e) => {
       if (i) lijstWijzig({ soort: 'wijzig', id: i.id, velden: { afgevinkt: !i.afgevinkt } });
       return;
     }
+    if (el.dataset.bon) { if (await bn.klik(el, kkCtx)) await route(); return; }
     if (el.dataset.wensbekijk) { kl.bekeken(el.dataset.wensbekijk); return; } // link opent gewoon
     if (el.dataset.wens) { if (await kl.wensKlik(el, kkCtx)) await route(); return; }
     if (el.dataset.kkkind) { kl.kiesKind(el.dataset.kkkind); return kl.volgScherm(kkCtx); }
@@ -1209,7 +1242,7 @@ document.addEventListener('click', async (e) => {
       try { await meldingen.uitzetten(); } catch (e) { /* zonder bereik: de server ruimt het later op */ }
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis();
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis(); bn.wis();
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }
