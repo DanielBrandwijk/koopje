@@ -773,7 +773,10 @@ async function productenScherm() {
   if (producten.some((p) => p.actief && p.normale_prijs === null)) knoppen.push(['zonderprijs', 'Zonder prijs']);
   if (producten.some((p) => !p.actief)) knoppen.push(['verborgen', 'Verborgen']);
   if (!knoppen.some(([k]) => k === filter)) filter = 'alle';
+  if (!productenScherm.voorstelGeladen) { productenScherm.voorstelGeladen = true; const voor = pz.aantalVoorstellen(); pz.laadVoorstellen().then(() => { if (nr === schermNr && !vel.open && pz.aantalVoorstellen() !== voor) route(); }).catch(() => {}); }
+  const nVoorstel = pz.aantalVoorstellen();
   scherm.innerHTML = `<div class="kop"><h1>Producten</h1><span class="klein">${actief.length} vast</span></div>
+    ${nVoorstel ? `<a class="kaart vol voorstelbanner" href="#/prijzen"><b>${nVoorstel} ${nVoorstel === 1 ? 'voorstel' : 'voorstellen'} uit je bonnen</b><small>Nieuwe vaste producten of een betere normale prijs. Bekijk ›</small></a>` : ''}
     ${producten.length ? `<div class="zoek"><label class="verborgen" for="zoekveld">Zoeken</label><input id="zoekveld" type="search" placeholder="Zoeken" value="${esc(zoekterm)}" autocomplete="off"></div>
     <div class="filters" role="group" aria-label="Filter">${knoppen.map(([k, l]) => `<button type="button" data-filter="${k}" aria-pressed="${filter === k}">${l}</button>`).join('')}</div>` : ''}
     <div id="lijst"></div>
@@ -786,12 +789,12 @@ async function productenScherm() {
 
 /* ---------- Onderblad: product toevoegen of wijzigen ---------- */
 const bedragVeld = (n) => (n === null || n === undefined ? '' : Number(n).toFixed(2).replace('.', ','));
-function productVel(p) {
-  const nieuw = !p;
-  p = p || { naam: '', categorie: 'overig', merk_keuze: 'alles', eenheid: 'stuk', actief: true };
+function productVel(p, voorstel = '') {
+  const nieuw = !p || !p.id;
+  p = { naam: '', categorie: 'overig', merk_keuze: 'alles', eenheid: 'stuk', actief: true, ...(p || {}) };
   const { aantal, invoer } = naarInvoer(p.hoeveelheid === undefined ? null : p.hoeveelheid, p.eenheid);
   const keuze = (k) => `<label><input type="radio" name="merk_keuze" value="${k}" ${p.merk_keuze === k ? 'checked' : ''}><span>${MERK[k]}</span></label>`;
-  vel.innerHTML = `<form data-form="product" data-id="${p.id || ''}" novalidate>
+  vel.innerHTML = `<form data-form="product" data-id="${p.id || ''}" data-voorstel="${esc(voorstel)}" novalidate>
     <h2 id="velKop">${nieuw ? 'Product toevoegen' : 'Product wijzigen'}</h2>
     <label class="veld">Naam<input name="naam" required maxlength="80" value="${esc(p.naam)}" placeholder="Bijvoorbeeld koffiebonen" autocomplete="off"></label>
     <label class="veld">Soort of maat <span class="klein">(mag leeg)</span><input name="variant" maxlength="60" value="${esc(p.variant || '')}" placeholder="Bijvoorbeeld maat 5 of cafeïnevrij" autocomplete="off"></label>
@@ -884,8 +887,10 @@ function leesProductFormulier(f) {
 
 async function bewaarProduct(f) {
   const rij = leesProductFormulier(f);
-  if (f.dataset.id) await api.wijzig('kp_producten', 'id=eq.' + f.dataset.id, rij);
-  else await api.voegToe('kp_producten', rij);
+  if (f.dataset.id) return api.wijzig('kp_producten', 'id=eq.' + f.dataset.id, rij);
+  const nieuw = await api.voegToe('kp_producten', rij);
+  // Gemaakt vanuit een voorstel uit je bonnen: die bonregels meteen koppelen.
+  if (f.dataset.voorstel && nieuw) { producten.push(nieuw); bewaar('producten', producten); await pz.koppelVoorstel(f.dataset.voorstel, nieuw.id, rij.naam + (rij.variant ? ' ' + rij.variant : '')); }
 }
 
 /* ---------- Instellingen ---------- */
@@ -1173,7 +1178,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon],[data-app],[data-tech],[data-delen]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon],[data-app],[data-tech],[data-delen],[data-b5]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
@@ -1183,6 +1188,21 @@ document.addEventListener('click', async (e) => {
     }
     if (el.dataset.bon) { if (await bn.klik(el, kkCtx)) await route(); return; }
     if (el.dataset.app === 'opvolger') { const a = ap.vind(el.dataset.id); tc.nieuwVel(kkCtx, { titel: ('Opvolger ' + (a?.naam || '')).slice(0, 120), apparaat_id: a?.id }); return; }
+    if (el.dataset.b5) {
+      const wat = el.dataset.b5;
+      if (wat === 'negeer') { pz.negeerVoorstel(el.dataset.sleutel); return route(); }
+      if (wat === 'nieuw') {
+        const g = pz.nieuwVoorstel(el.dataset.key);
+        if (g) productVel({ naam: g.naam.slice(0, 80), normale_prijs: g.prijs }, g.key);
+        return;
+      }
+      if (wat === 'prijs') {
+        el.disabled = true;
+        const r = await api.wijzig('kp_producten', 'id=eq.' + el.dataset.id, { normale_prijs: Number(el.dataset.prijs) });
+        const i = producten.findIndex((p) => p.id === r.id); if (i >= 0) producten[i] = r; bewaar('producten', producten);
+        meld('Normale prijs aangepast'); return route();
+      }
+    }
     if (el.dataset.app) { if (await ap.klik(el, kkCtx, bn.huidig)) await route(); return; }
     if (el.dataset.tech) { if (await tc.klik(el, kkCtx, (a) => ap.nieuwVel(kkCtx, a))) await route(); return; }
     if (el.dataset.delen) {

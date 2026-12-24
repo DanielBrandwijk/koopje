@@ -37,13 +37,15 @@ const bedragPer = (bedrag, r) => (bedrag === null ? '–' : `${euro(bedrag)}${r 
 export async function scherm(ctx) {
   const pid = decodeURIComponent(location.hash.split('/')[2] || '');
   const nr = ctx.nr();
-  await laad();
+  if (pid) await laad(); else await laadVoorstellen();
   if (nr !== ctx.nr()) return;
   if (pid) return productScherm(ctx, pid);
   const per = new Map();
   for (const r of alle) per.set(r.product_id, [...(per.get(r.product_id) || []), r]);
   const rijen = [...per].map(([id, l]) => ({ id, p: product(id), s: samen(l) })).sort((a, b) => b.s.n - a.s.n || naam(a.p).localeCompare(naam(b.p), 'nl'));
   ctx.scherm.innerHTML = `<div class="kop"><h1>Wat je betaalde</h1><a class="knop licht" href="#/bonnen">Bonnen</a></div>
+    ${voorstelBlok()}
+    ${rijen.length ? '<h2 class="groepkop">Per product</h2>' : ''}
     <p class="klein">Uit je bonnen, met de korting op die regel er al af. Alleen regels die aan een product gekoppeld zijn tellen mee: tik op een bonregel om hem te koppelen.</p>
     ${rijen.length ? `<section class="kaart">${rijen.map(({ id, p, s }) => `<a class="bonrij" href="#/prijzen/${id}">
         <span class="tekst"><b>${esc(naam(p))}</b><small>${s.n}× gekocht · laagst ${esc(perTekst(s.laagste) || euro(s.laagste?.netto))} (${esc(winkelVan(s.laagste))})</small></span>
@@ -141,4 +143,87 @@ export async function bespaardBlok() {
     </div>` : '<p class="klein">Koppel bonregels aan je producten om te zien of je onder of boven je normale prijs koopt.</p>'}`;
 }
 
-export function wis() { alle = []; bewaar('prijzen', null); bewaar('bespaard_bonnen', null); }
+/* ---------- B5: voorstellen uit je bonnen ---------- */
+const DRIE_MND = 91;
+let los = lees('b5_los', []);           // ongekoppelde artikelregels van de laatste 3 maanden
+let negeer = lees('b5_negeer', {});     // weggetikte voorstellen (op deze telefoon)
+const sindsDrie = () => new Date(Date.now() - DRIE_MND * 864e5).toLocaleDateString('sv-SE');
+const rond = (x) => Math.round(x * 100) / 100;
+const groepKey = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+export async function laadVoorstellen() {
+  try {
+    const [l] = await Promise.all([
+      api.haal('kp_bonregels', `select=id,sleutel,omschrijving,aantal,eenheid,bedrag,bon_id,kp_bonnen!inner(winkel_code,datum,soort)&product_id=is.null&soort=eq.artikel&bedrag=gt.0&kp_bonnen.soort=eq.boodschappen&kp_bonnen.datum=gte.${sindsDrie()}&limit=5000`),
+      laad()
+    ]);
+    los = l; bewaar('b5_los', l);
+  } catch (e) { if (!e.offline) throw e; }
+}
+
+// Normale prijs per verpakking uit je bonnen: middelste prijs over 3 maanden, vanaf 3 aankopen.
+export function prijsVoorstel(p) {
+  const l = alle.filter((r) => r.product_id === p.id && r.datum && r.datum >= sindsDrie());
+  if (l.length < 3) return null;
+  const perEenh = l.filter((r) => r.per_eenheid !== null && r.basis === p.eenheid).map((r) => Number(r.per_eenheid));
+  const perStuk = l.filter((r) => r.per_stuk !== null).map((r) => Number(r.per_stuk));
+  const m = p.hoeveelheid > 0 && perEenh.length >= 3 ? mediaan(perEenh) * Number(p.hoeveelheid) : perStuk.length >= 3 ? mediaan(perStuk) : null;
+  return m === null ? null : { prijs: rond(m), n: l.length };
+}
+
+export function voorstellen() {
+  const prods = lees('producten', []);
+  const prijs = prods.filter((p) => p.actief !== false).map((p) => ({ p, v: prijsVoorstel(p) }))
+    .filter(({ p, v }) => v && (p.normale_prijs === null || p.normale_prijs === undefined || Math.abs(v.prijs - Number(p.normale_prijs)) > Number(p.normale_prijs) * 0.05 + 0.005))
+    .filter(({ p, v }) => !negeer['p:' + p.id + ':' + v.prijs]);
+  const groepen = new Map();
+  for (const r of los) {
+    const k = groepKey(r.omschrijving);
+    if (k.replace(/[^a-z]/g, '').length < 3) continue;
+    const g = groepen.get(k) || { key: k, namen: {}, regels: [] };
+    g.namen[r.omschrijving] = (g.namen[r.omschrijving] || 0) + 1;
+    g.regels.push(r); groepen.set(k, g);
+  }
+  const nieuw = [...groepen.values()].map((g) => {
+    const naamNu = Object.entries(g.namen).sort((a, b) => b[1] - a[1])[0][0];
+    const stuks = g.regels.filter((r) => r.eenheid === 'st').map((r) => Number(r.bedrag) / Number(r.aantal));
+    return { ...g, naam: naamNu, n: new Set(g.regels.map((r) => r.bon_id)).size, prijs: stuks.length ? rond(mediaan(stuks)) : null };
+  }).filter((g) => g.n >= 3 && !negeer['n:' + g.key]).sort((a, b) => b.n - a.n).slice(0, 20);
+  return { prijs, nieuw };
+}
+export const aantalVoorstellen = () => { const v = voorstellen(); return v.prijs.length + v.nieuw.length; };
+export const nieuwVoorstel = (key) => voorstellen().nieuw.find((g) => g.key === key) || null;
+export function negeerVoorstel(sleutel) { negeer[sleutel] = Date.now(); bewaar('b5_negeer', negeer); }
+
+// Nieuw product gemaakt vanuit een voorstel: die bonregels koppelen en de winkeltekst onthouden.
+export async function koppelVoorstel(key, productId, naamNu) {
+  const g = nieuwVoorstel(key);
+  if (!g) return;
+  const paren = new Map();
+  for (const r of g.regels) if (r.sleutel && r.kp_bonnen.winkel_code !== 'overig') paren.set(r.kp_bonnen.winkel_code + '|' + r.sleutel, { winkel_code: r.kp_bonnen.winkel_code, sleutel: r.sleutel });
+  for (const x of paren.values()) await api.bewaarRij('kp_afkortingen', { ...x, omschrijving: naamNu.slice(0, 120), product_id: productId, soort: 'artikel' }, 'winkel_code,sleutel');
+  const ids = g.regels.map((r) => r.id);
+  for (let i = 0; i < ids.length; i += 100) await api.wijzig('kp_bonregels', `id=in.(${ids.slice(i, i + 100).join(',')})`, { product_id: productId }).catch(() => {});
+}
+
+function voorstelBlok() {
+  const { prijs, nieuw } = voorstellen();
+  if (!prijs.length && !nieuw.length) return '';
+  return `<h2 class="groepkop">Voorstellen uit je bonnen</h2>
+    ${prijs.length ? `<section class="kaart">${prijs.map(({ p, v }) => {
+      const oud = p.normale_prijs === null || p.normale_prijs === undefined ? null : Number(p.normale_prijs);
+      const eigenKoop = p.koopprijs !== null && p.koopprijs !== undefined;
+      return `<div class="voorstelrij"><span class="tekst"><b>${esc(naam(p))}</b>
+        <small>Normale prijs ${oud === null ? 'nog leeg' : euro(oud)} → <b>${euro(v.prijs)}</b> (middelste van ${v.n} aankopen in 3 maanden).
+        ${eigenKoop ? `Je eigen koopprijs ${euro(p.koopprijs)} blijft.` : `Koopprijs wordt dan ${euro(rond(v.prijs * 0.7))} (30% lager).`}</small></span>
+        <span class="knoppen"><button type="button" class="knop licht" data-b5="negeer" data-sleutel="p:${p.id}:${v.prijs}">Nee</button>
+        <button type="button" class="knop" data-b5="prijs" data-id="${p.id}" data-prijs="${v.prijs}">Overnemen</button></span></div>`;
+    }).join('')}</section>` : ''}
+    ${nieuw.length ? `<p class="klein">Dit koop je vaak, maar het is nog geen product. Maak er een vast product van: dan telt het mee in je prijzen en zie je aanbiedingen.</p>
+    <section class="kaart">${nieuw.map((g) => `<div class="voorstelrij"><span class="tekst"><b>${esc(g.naam)}</b>
+        <small>Op ${g.n} bonnen in 3 maanden${g.prijs !== null ? ` · meestal ${euro(g.prijs)}` : ''}</small></span>
+        <span class="knoppen"><button type="button" class="knop licht" data-b5="negeer" data-sleutel="n:${esc(g.key)}">Nee</button>
+        <button type="button" class="knop" data-b5="nieuw" data-key="${esc(g.key)}">Product maken</button></span></div>`).join('')}</section>` : ''}`;
+}
+
+export function wis() { alle = []; bewaar('prijzen', null); bewaar('bespaard_bonnen', null); los = []; bewaar('b5_los', null); }

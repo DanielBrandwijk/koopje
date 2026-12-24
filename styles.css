@@ -288,3 +288,10 @@ details.kaart > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .echt { color: var(--groen) !important; font-weight: 600 !important; }
 .echt.duur { color: var(--zacht) !important; font-weight: 400 !important; }
 .bedrag.koop { color: var(--groen); }
+.voorstelrij { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rand); }
+.voorstelrij:first-child { border-top: 0; }
+.voorstelrij .tekst { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.voorstelrij .knoppen { margin: 0; gap: 8px; }
+.voorstelrij .knop { min-height: 40px; padding: 6px 14px; white-space: nowrap; }
+.voorstelbanner { display: block; text-decoration: none; color: inherit; border-left: 4px solid var(--groen); margin-bottom: 12px; }
+.voorstelbanner small { display: block; color: var(--zacht); }

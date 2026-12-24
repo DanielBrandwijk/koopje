@@ -106,3 +106,9 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Daaronder: hoeveel je dit jaar onder en boven je normale prijs kocht (gekoppelde bonregels), en welke producten je vooral te duur kocht.
 - Het oude blok (afgevinkte lijst) staat eronder.
 - **Deze week**: bij een aanbieding staat "Echt goedkoper: je betaalt meestal € …" of "Niet goedkoper dan je meestal betaalt". Meestal = de middelste prijs van je bonnen in het laatste halfjaar, vanaf 2 aankopen.
+
+## Voorstellen uit je bonnen (B5)
+- Bonnen › Prijzen (en een melding bovenaan Producten): **Voorstellen uit je bonnen**.
+- **Normale prijs**: na 3 aankopen in 3 maanden stelt Koopje de middelste prijs voor, als die meer dan 5% afwijkt. Overnemen past de normale prijs aan; de koopprijs is dan vanzelf 30% lager (een zelf ingevulde koopprijs blijft).
+- **Nieuw vast product**: iets dat op 3 of meer bonnen in 3 maanden staat en nog niet gekoppeld is. Product maken opent het formulier al ingevuld; na opslaan zijn die bonregels gekoppeld en onthoudt Koopje de tekst per winkel.
+- Nee = dat voorstel niet meer tonen (op deze telefoon).

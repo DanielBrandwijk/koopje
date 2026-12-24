@@ -1,5 +1,5 @@
 // Zorgt dat de app installeerbaar is en ook zonder internet opent.
-const CACHE = 'koopje-v15';
+const CACHE = 'koopje-v16';
 const BESTANDEN = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
   './js/app.js', './js/api.js', './js/hulp.js', './js/thema.js', './js/live.js', './js/meldingen.js', './js/kinderen.js', './js/kleding.js', './js/bonnen.js', './js/bonlezer.js', './js/apparaten.js', './js/techniek.js', './js/prijzen.js',
