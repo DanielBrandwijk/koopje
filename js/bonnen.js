@@ -69,7 +69,7 @@ export async function scherm(ctx) {
   const perMaand = new Map();
   for (const b of klaar) { const m = maandNaam(b.datum); perMaand.set(m, [...(perMaand.get(m) || []), b]); }
   ap.laad().catch(() => {}).then(() => { const n = document.getElementById('apparatenTeller'); if (n) n.textContent = ap.aantal() ? `(${ap.aantal()})` : ''; });
-  ctx.scherm.innerHTML = `<div class="kop"><h1>Bonnen</h1><a class="knop licht" href="#/apparaten">Apparaten <span id="apparatenTeller">${ap.aantal() ? `(${ap.aantal()})` : ''}</span></a></div>
+  ctx.scherm.innerHTML = `<div class="kop"><h1>Bonnen</h1><span class="knoppen"><a class="knop licht" href="#/prijzen">Prijzen</a><a class="knop licht" href="#/apparaten">Apparaten <span id="apparatenTeller">${ap.aantal() ? `(${ap.aantal()})` : ''}</span></a></span></div>
     <section class="kaart vol">
       <p class="klein">Maak een foto van een kassabon, of deel een bon vanuit de app van de winkel of een pdf uit je mail (Delen › Koopje).</p>
       <div class="knoppen">

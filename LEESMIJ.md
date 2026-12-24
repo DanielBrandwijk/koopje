@@ -94,3 +94,9 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Staat er door een leesfoutje bijna dezelfde tekst, dan vult Koopje hem ook in, maar oranje, zodat je even controleert.
 - Bovenaan de regels staat hoeveel artikelen al gekoppeld zijn.
 - Instellingen › Bonnen › **Geleerde afkortingen**: bekijken en vergeten (✕).
+
+## Prijzen: wat je betaalde (B3)
+- Bonnen › **Prijzen**: alle producten die je op bonnen kocht, met hoe vaak en de laagste prijs.
+- Tik op een product (of in het product op **Wat je betaalde**): laatst betaald, laagste, gemiddeld, laatste 3 maanden, per winkel (goedkoopste eerst) en alle aankopen.
+- Korting op die regel gaat er al af. Waar het kan rekent Koopje per kilo of liter: bij gewogen artikelen vanzelf, anders als bij het product de verpakking is ingevuld (bijvoorbeeld 1,5 liter).
+- Alleen bonregels die aan een product gekoppeld zijn tellen mee (zie B2).

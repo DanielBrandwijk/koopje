@@ -7,6 +7,7 @@ import * as kl from './kleding.js';
 import * as bn from './bonnen.js';
 import * as ap from './apparaten.js';
 import * as tc from './techniek.js';
+import * as pz from './prijzen.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -807,6 +808,7 @@ function productVel(p) {
       <button type="button" class="knop licht" data-doe="sluit">Annuleren</button>
       <button class="knop">Opslaan</button>
     </div>
+    ${nieuw ? '' : `<a class="knop licht breed" href="#/prijzen/${p.id}" data-doe="sluit" style="margin-top:12px">Wat je betaalde${pz.aantalVoor(p.id) ? ` (${pz.aantalVoor(p.id)}× op een bon)` : ''}</a>`}
     ${nieuw ? '' : `<button type="button" class="knop gevaar breed" data-doe="wis" style="margin-top:12px">Verwijderen</button>`}
   </form>`;
   vel.showModal();
@@ -946,7 +948,7 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { kinderen: () => kk.scherm(kkCtx), volgen: () => kl.volgScherm(kkCtx), wensen: () => kl.wensScherm(kkCtx), bonnen: () => bn.scherm(kkCtx), bon: () => bn.bonScherm(kkCtx), apparaten: () => ap.scherm(kkCtx), techniek: () => tc.scherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
+const PAGINAS = { kinderen: () => kk.scherm(kkCtx), volgen: () => kl.volgScherm(kkCtx), wensen: () => kl.wensScherm(kkCtx), bonnen: () => bn.scherm(kkCtx), bon: () => bn.bonScherm(kkCtx), apparaten: () => ap.scherm(kkCtx), techniek: () => tc.scherm(kkCtx), prijzen: () => pz.scherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
 const TABS = [
   ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
   ['lijst', 'Lijst', '<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
@@ -1281,7 +1283,7 @@ document.addEventListener('click', async (e) => {
       try { await meldingen.uitzetten(); } catch (e) { /* zonder bereik: de server ruimt het later op */ }
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis(); bn.wis(); ap.wis(); tc.wis();
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis(); bn.wis(); ap.wis(); tc.wis(); pz.wis();
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }
