@@ -1,5 +1,5 @@
 // Kinderkleding, deel K2: per kind winkels en categorieën volgen, en een wensenlijst.
-// Aanbiedingen zelf komen later (K3, via affiliatefeeds). Tot die tijd: zoeklinks in de juiste maat.
+// Aanbiedingen worden niet automatisch opgehaald (geen openbare site, dus geen affiliatefeeds): zoeklinks in de juiste maat.
 import * as api from './api.js';
 import * as kk from './kinderen.js';
 import { esc, euro, meld, lees, bewaar, leesGetal } from './hulp.js';
@@ -94,7 +94,7 @@ export async function volgScherm(ctx) {
         </div>`;
       }).join('')}
     </section>
-    <p class="klein uitleg">Meldingen over aanbiedingen in de juiste maat komen zodra winkels via de affiliatenetwerken zijn goedgekeurd. Tot die tijd kun je met de zoeklinks zelf kijken.</p>`;
+    <p class="klein uitleg">Koopje haalt kledingaanbiedingen niet zelf op. Met de zoeklinks kijk je meteen in de juiste maat; bewaar wat je mooi vindt op de wensenlijst.</p>`;
 }
 
 export async function volgWijzig(el) {
@@ -154,13 +154,13 @@ export async function wensScherm(ctx) {
       : '<p class="leegte">Nog niets bewaard. Zie je online iets moois voor de kinderen? Bewaar het hier, met de prijs waarop je wilt wachten.</p>'}
     ${gekocht.length ? `<details class="uitklap ingeklapt"><summary>Gekocht (${gekocht.length})</summary><div class="kaart">${gekocht.map(wensRegel).join('')}</div></details>` : ''}
     <div class="kaart vol tip"><b>Tip:</b> deel een artikel vanuit Chrome of de app van een webshop naar Koopje (Delen › Koopje). Dan staat de link er meteen in.</div>
-    <p class="klein uitleg">Koopje kan prijzen op webshops niet zelf uitlezen; dat mag meestal niet. Op zaterdag krijg je een melding om je wensen weer even te bekijken. Komt de winkel later via een affiliatenetwerk binnen, dan volgt Koopje de prijs vanzelf.</p>`;
+    <p class="klein uitleg">Koopje kan prijzen op webshops niet zelf uitlezen; dat mag meestal niet. Op zaterdag krijg je een melding om je wensen weer even te bekijken.</p>`;
 }
 
 export function wensVel(ctx, w, voorinvul = {}) {
   const nieuw = !w;
   const kinderen = kk.alle();
-  w = w || { titel: voorinvul.titel || '', url: voorinvul.url || '', kind_id: kinderen.length === 1 ? kinderen[0].id : '', maat: '', prijs: null, doelprijs: null, notitie: '' };
+  w = w || { titel: voorinvul.titel || '', url: voorinvul.url || '', kind_id: voorinvul.kind_id || (kinderen.length === 1 ? kinderen[0].id : ''), maat: voorinvul.maat || '', prijs: null, doelprijs: null, notitie: '' };
   const bedrag = (n) => (n === null || n === undefined ? '' : String(n).replace('.', ','));
   ctx.vel.innerHTML = `<form data-form="wens" ${nieuw ? '' : `data-id="${w.id}"`} novalidate>
     <h2 id="velKop">${nieuw ? 'Artikel bewaren' : 'Wens wijzigen'}</h2>

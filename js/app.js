@@ -8,6 +8,7 @@ import * as bn from './bonnen.js';
 import * as ap from './apparaten.js';
 import * as tc from './techniek.js';
 import * as pz from './prijzen.js';
+import * as sz from './seizoen.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -15,7 +16,7 @@ const tabs = document.getElementById('tabs');
 const naarInstellingen = document.getElementById('naarInstellingen');
 const naarBonnen = document.getElementById('naarBonnen');
 const onderdelen = document.getElementById('onderdelen');
-const kkCtx = { scherm, get vel() { return vel; }, nr: () => schermNr };
+const kkCtx = { scherm, get vel() { return vel; }, nr: () => schermNr, seizoen: () => sz.blok(), seizoenLaad: () => sz.laad() };
 const vel = document.getElementById('vel');
 
 let gedeeldWacht = null; // gedeelde link die wacht op de keuze Techniek of Kinderkleding
@@ -1163,6 +1164,13 @@ document.addEventListener('submit', (e) => {
       .finally(() => { knop.disabled = false; });
     return;
   }
+  if (f.dataset.form === 'seizoenen') {
+    const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
+    sz.bewaarFormulier(f).then(() => { vel.close(); meld('Seizoenskalender bewaard'); route(); })
+      .catch((err) => { if (err.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); } f.querySelector('.foutregel').textContent = err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message; })
+      .finally(() => { knop.disabled = false; });
+    return;
+  }
   if (f.dataset.form === 'kind') {
     const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
     kk.bewaarKind(f).then(() => { vel.close(); meld('Opgeslagen'); route(); })
@@ -1178,7 +1186,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon],[data-app],[data-tech],[data-delen],[data-b5]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon],[data-app],[data-tech],[data-delen],[data-b5],[data-seizoen]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
@@ -1188,6 +1196,7 @@ document.addEventListener('click', async (e) => {
     }
     if (el.dataset.bon) { if (await bn.klik(el, kkCtx)) await route(); return; }
     if (el.dataset.app === 'opvolger') { const a = ap.vind(el.dataset.id); tc.nieuwVel(kkCtx, { titel: ('Opvolger ' + (a?.naam || '')).slice(0, 120), apparaat_id: a?.id }); return; }
+    if (el.dataset.seizoen) { sz.klik(el, kkCtx, kl.wensVel); return; }
     if (el.dataset.b5) {
       const wat = el.dataset.b5;
       if (wat === 'negeer') { pz.negeerVoorstel(el.dataset.sleutel); return route(); }
@@ -1315,7 +1324,7 @@ document.addEventListener('click', async (e) => {
       try { await meldingen.uitzetten(); } catch (e) { /* zonder bereik: de server ruimt het later op */ }
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis(); bn.wis(); ap.wis(); tc.wis(); pz.wis();
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis(); bn.wis(); ap.wis(); tc.wis(); pz.wis(); sz.wis();
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }

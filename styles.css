@@ -295,3 +295,12 @@ details.kaart > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .voorstelrij .knop { min-height: 40px; padding: 6px 14px; white-space: nowrap; }
 .voorstelbanner { display: block; text-decoration: none; color: inherit; border-left: 4px solid var(--groen); margin-bottom: 12px; }
 .voorstelbanner small { display: block; color: var(--zacht); }
+.linkknop { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.seizoen { border-left: 4px solid var(--groen); }
+.seizoen h2 small { font-weight: 400; color: var(--zacht); font-size: .85rem; }
+.seizoenkind { padding: 8px 0; border-top: 1px solid var(--rand); }
+.seizoenkind .knoppen { margin: 6px 0 0; gap: 8px; flex-wrap: wrap; }
+.seizoenkind .knop { min-height: 40px; padding: 6px 12px; }
+.seizoenrij { border: 1px solid var(--rand); border-radius: 12px; padding: 12px; margin: 0 0 12px; }
+.seizoenrij .keuzes { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
+.seizoenrij .keuzes label { display: flex; gap: 6px; align-items: center; }

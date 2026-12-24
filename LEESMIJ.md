@@ -112,3 +112,10 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - **Normale prijs**: na 3 aankopen in 3 maanden stelt Koopje de middelste prijs voor, als die meer dan 5% afwijkt. Overnemen past de normale prijs aan; de koopprijs is dan vanzelf 30% lager (een zelf ingevulde koopprijs blijft).
 - **Nieuw vast product**: iets dat op 3 of meer bonnen in 3 maanden staat en nog niet gekoppeld is. Product maken opent het formulier al ingevuld; na opslaan zijn die bonregels gekoppeld en onthoudt Koopje de tekst per winkel.
 - Nee = dat voorstel niet meer tonen (op deze telefoon).
+
+## Seizoenskalender (K4)
+- Kinderkleding › Kinderen: in een seizoen staat bovenaan een kaart met per kind de maat die nodig is (bijvoorbeeld "Winterjas maat 110", "Laarzen maat 29"). Tik erop: het artikel staat meteen klaar voor de wensenlijst, met kind en maat ingevuld.
+- Een maand ervoor: "Vanaf september: …".
+- Standaard: winterjassen en laarzen (aug–okt), regenjassen en zomerschoenen (feb–apr), zwemkleding (mei–jun). Aanpassen via **Seizoenskalender aanpassen**: naam, maanden, soorten kleding, aan/uit, toevoegen en verwijderen. Gedeeld met elkaar.
+- Melding aan het begin van elk seizoen (eigen meldingsuur), met de maten van de kinderen.
+- Aanbiedingen van kleding worden niet automatisch opgehaald (geen openbare site, dus geen affiliatefeeds).

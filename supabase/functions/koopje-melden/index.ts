@@ -5,6 +5,7 @@
 // Op zaterdag (zelfde uur): wensenlijst weer even bekijken, als er iets langer dan een week niet bekeken is.
 // Techniek (zaterdag, zelfde uur): volglijst weer even bekijken, als iets langer dan een week niet bekeken is.
 // Apparaten: een maand voor het einde van de garantie één melding (zelfde uur).
+// Seizoenskalender (K4): bij het begin van een seizoen één melding om de maten van de kinderen te checken (zelfde uur).
 // Bonfoto's waarvan de bewaartermijn voorbij is: elk uur weggooien.
 // Een ingelogd lid kan met {test:true} een testmelding naar de eigen telefoons sturen.
 // De verzendfunctie stuurAan() is ook bedoeld voor het onderdeel Kinderkleding.
@@ -18,6 +19,12 @@ const WINKEL: Record<string, string> = { albert_heijn: "AH", jumbo: "Jumbo", dir
 const euro = (n: number) => "€ " + n.toFixed(2).replace(".", ",");
 
 type Melding = { titel: string; tekst: string; url: string; tag: string };
+type Seizoen = { id: string; naam: string; van: number; tot: number; categorieen: string[]; aan: boolean };
+const SEIZOENEN: Seizoen[] = [
+  { id: "winter", naam: "Winterjassen en laarzen", van: 8, tot: 10, categorieen: ["jassen", "laarzen", "schoenen"], aan: true },
+  { id: "voorjaar", naam: "Regenjassen en zomerschoenen", van: 2, tot: 4, categorieen: ["regenkleding", "schoenen"], aan: true },
+  { id: "zwemmen", naam: "Zwemkleding", van: 5, tot: 6, categorieen: ["zwemkleding"], aan: true },
+];
 
 function nlNu() {
   const d = new Date();
@@ -111,6 +118,13 @@ async function ronde(db: SupabaseClient, forceer = false) {
     db.from("kk_wensen").select("titel,bekeken_op").eq("gekocht", false),
     db.from("kp_apparaten").select("id,naam,winkel,garantie_tot").eq("weg", false).gte("garantie_tot", datum).lte("garantie_tot", over31).order("garantie_tot"),
     db.from("kp_techniek").select("titel,bekeken_op,gemaakt_op").eq("gekocht", false)]);
+  // Seizoen dat deze maand begint (alleen als er kinderen zijn).
+  const [{ data: inst }, { data: kids }] = await Promise.all([
+    db.from("kp_instellingen").select("waarde").eq("sleutel", "seizoenen").maybeSingle(),
+    db.from("kk_kinderen").select("naam,kledingmaat,schoenmaat")]);
+  const maand = Number(datum.slice(5, 7)), jaar = datum.slice(0, 4);
+  const kalender: Seizoen[] = Array.isArray(inst?.waarde) ? inst!.waarde as Seizoen[] : SEIZOENEN;
+  const beginnend = (kids ?? []).length ? kalender.filter((s) => s.aan && s.van === maand) : [];
   const datumNl = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("nl-NL", { day: "numeric", month: "long", timeZone: "UTC" });
   const weekGeleden = Date.now() - 7 * 864e5;
   const teBekijken = (wensen ?? []).filter((w) => !w.bekeken_op || Date.parse(w.bekeken_op) < weekGeleden);
@@ -177,6 +191,20 @@ async function ronde(db: SupabaseClient, forceer = false) {
         open.forEach((a) => nieuw.push({ gebruiker: g, sleutel: `garantie:${a.id}:${a.garantie_tot}` }));
       }
     }
+    // Begin van een seizoen: per seizoen per jaar één keer.
+    if (forceer || uur === v.uur) {
+      for (const s of beginnend.filter((s) => !al.has(`seizoen:${s.id}:${jaar}`))) {
+        const schoen = s.categorieen.some((c) => c === "schoenen" || c === "laarzen");
+        const kleding = s.categorieen.some((c) => c !== "schoenen" && c !== "laarzen");
+        const maten = (kids ?? []).map((k) => `${k.naam}: ${[kleding && k.kledingmaat ? "maat " + k.kledingmaat : "", schoen && k.schoenmaat ? "schoen " + String(Number(k.schoenmaat)).replace(".", ",") : ""].filter(Boolean).join(", ") || "maat nog leeg"}`);
+        uit["seizoen_" + s.id] = await stuurAan(db, g, {
+          titel: `Seizoen: ${s.naam}`,
+          tekst: `Past het nog?\n${maten.slice(0, 4).join("\n")}\nZet wat nodig is op de wensenlijst.`,
+          url: "#/kinderen", tag: "koopje-seizoen",
+        });
+        nieuw.push({ gebruiker: g, sleutel: `seizoen:${s.id}:${jaar}` });
+      }
+    }
     // Zaterdag: wensenlijst.
     if ((forceer || (zaterdag && uur === v.uur)) && teBekijken.length && !al.has("wensen:" + datum)) {
       uit.wensen = await stuurAan(db, g, {
@@ -198,7 +226,7 @@ async function ronde(db: SupabaseClient, forceer = false) {
     if (nieuw.length) await db.from("kp_gemeld").upsert(nieuw, { onConflict: "gebruiker,sleutel", ignoreDuplicates: true });
     verslag.push(uit);
   }
-  return { uur, datum, aanbiedingen: lijst.length, controles: controles.length, garanties: (garanties ?? []).length, techniek: techTeBekijken.length, verslag };
+  return { uur, datum, aanbiedingen: lijst.length, controles: controles.length, garanties: (garanties ?? []).length, techniek: techTeBekijken.length, seizoenen: beginnend.length, verslag };
 }
 
 Deno.serve(async (req) => {

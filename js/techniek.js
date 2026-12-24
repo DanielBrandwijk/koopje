@@ -1,6 +1,6 @@
 // Techniek, stap T1: een volglijst met links en een doelprijs.
 // Koopje kan webshops niet zelf uitlezen; jij vult de prijs in die je ziet. Op zaterdag een herinnering.
-// Later (T2) vullen de feeds van Coolblue en bol de prijs vanzelf.
+// Prijzen vul je zelf in (geen affiliatefeeds). Tip in de app: prijsalarm van Tweakers Pricewatch.
 import * as api from './api.js';
 import { esc, euro, meld, lees, bewaar, leesGetal, getalTekst } from './hulp.js';
 

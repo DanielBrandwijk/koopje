@@ -70,15 +70,15 @@ function kindKaart(k, hs) {
 export async function scherm(ctx) {
   const nr = ctx.nr();
   if (!kinderen.length) ctx.scherm.innerHTML = '<p class="leegte">Even laden…</p>';
-  const oud = await laad();
+  const [oud] = await Promise.all([laad(), ctx.seizoenLaad ? ctx.seizoenLaad().catch(() => {}) : null]);
   if (nr !== ctx.nr()) return;
   const hs = herinneringen();
   ctx.scherm.innerHTML = `<div class="kop"><h1>Kinderen</h1></div>
+    ${ctx.seizoen ? ctx.seizoen() : ''}
     ${kinderen.length ? kinderen.map((k) => kindKaart(k, hs.filter((h) => h.k.id === k.id))).join('')
       : '<div class="kaart vol"><h2>Nog geen kinderen</h2><p class="klein">Voeg jullie kinderen toe met hun kleding- en schoenmaat. Daarna houdt Koopje bij wanneer een maat misschien niet meer past.</p></div>'}
     <button class="knop breed" data-kk="nieuw">+ Kind toevoegen</button>
     <p class="klein uitleg" style="margin-top:14px">Na ${MAANDEN.kleding} maanden dezelfde kledingmaat of ${MAANDEN.schoen} maanden dezelfde schoenmaat vraagt Koopje of het nog past, hier en met een melding. Alleen de voornaam en maten worden bewaard.</p>
-    <div class="kaart vol tip">Aanbiedingen in de juiste maat volgen later, zodra winkels via de affiliatenetwerken zijn goedgekeurd.</div>
     ${oud ? `<p class="stand">Geen verbinding. Dit is de stand van ${new Date(oud).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.</p>` : ''}`;
 }
 
