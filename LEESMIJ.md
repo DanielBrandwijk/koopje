@@ -69,3 +69,11 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Foto's van boodschappenbonnen verlaten de telefoon niet. Bonnen van winkels voor apparaten (Coolblue, bol, MediaMarkt, IKEA, GAMMA, Praxis, Karwei, Blokker) worden "Aankoop" en gaan als garantiebewijs naar de afgeschermde opslag `koopje-bonnen`. Bij elke aankoop kun je er later nog een bewijs bij zetten.
 - Bibliotheken staan in `vendor/` (zie `vendor/LEESMIJ.md`, Apache-2.0).
 - De oude serverfunctie `koopje-bon` geeft alleen nog "niet meer in gebruik" (410).
+
+## Apparaten (A1)
+- Bonnen › **Apparaten** (`#/apparaten`, `js/apparaten.js`, tabel `kp_apparaten`).
+- Lees je een aankoopbon in (Coolblue, bol, MediaMarkt, IKEA, GAMMA, Praxis, Karwei, Blokker), dan komt elk artikel vanaf € 15 er vanzelf bij als apparaat. Verzending, kabels, diensten en dergelijke worden overgeslagen. Merk en model raadt Koopje uit de bontekst.
+- Op het scherm van een aankoopbon staat "Apparaten van deze bon", met knoppen om overgeslagen regels alsnog toe te voegen.
+- Per apparaat: naam, merk, model, serienummer, winkel, prijs, aankoopdatum, garantie (standaard 2 jaar), link naar de handleiding (of "Handleiding zoeken"), notitie, "niet meer in gebruik". De garantie-einddatum rekent de database zelf uit.
+- Groepen: garantie loopt bijna af (binnen 31 dagen), met garantie, verlopen, niet meer in gebruik.
+- Melding: `koopje-melden` (v6) stuurt op je eigen meldingsuur één melding per apparaat zodra de garantie binnen 31 dagen afloopt (sleutel `garantie:<id>:<datum>`).

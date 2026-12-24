@@ -2,6 +2,7 @@
 // Foto's van boodschappenbonnen verlaten de telefoon niet; bonnen van aankopen gaan als garantiebewijs naar de afgeschermde opslag.
 import * as api from './api.js';
 import * as lezer from './bonlezer.js';
+import * as ap from './apparaten.js';
 import { esc, euro, meld, lees, bewaar, leesGetal, getalTekst } from './hulp.js';
 
 const MAX_DELEN = 10;     // zoveel stukken mag één bon zijn
@@ -47,7 +48,8 @@ export async function scherm(ctx) {
   const klaar = bonnen.filter((b) => b.status === 'klaar');
   const perMaand = new Map();
   for (const b of klaar) { const m = maandNaam(b.datum); perMaand.set(m, [...(perMaand.get(m) || []), b]); }
-  ctx.scherm.innerHTML = `<div class="kop"><h1>Bonnen</h1></div>
+  ap.laad().catch(() => {}).then(() => { const n = document.getElementById('apparatenTeller'); if (n) n.textContent = ap.aantal() ? `(${ap.aantal()})` : ''; });
+  ctx.scherm.innerHTML = `<div class="kop"><h1>Bonnen</h1><a class="knop licht" href="#/apparaten">Apparaten <span id="apparatenTeller">${ap.aantal() ? `(${ap.aantal()})` : ''}</span></a></div>
     <section class="kaart vol">
       <p class="klein">Maak een foto van een kassabon, of deel een bon vanuit de app van de winkel of een pdf uit je mail (Delen › Koopje).</p>
       <div class="knoppen">
@@ -140,9 +142,10 @@ async function leesBon(ctx, tochBewaren = false) {
       id, soort: u.soort, winkel: u.winkel.slice(0, 60), winkel_code: u.winkel_code, datum: u.datum, tijd: u.tijd, totaal: u.totaal,
       bron, status: 'controle', vingerafdruk: tochBewaren ? null : vingerafdruk, opmerking: u.opmerking
     });
+    let rijen = [];
     try {
       const ids = u.regels.map(() => crypto.randomUUID());
-      const rijen = u.regels.slice(0, 400).map((r, i) => ({
+      rijen = u.regels.slice(0, 400).map((r, i) => ({
         id: ids[i], bon_id: id, volgorde: i, soort: r.soort, bontekst: r.bontekst, omschrijving: r.omschrijving,
         aantal: r.aantal, eenheid: r.eenheid, eenheidsprijs: r.eenheidsprijs, bedrag: r.bedrag, twijfel: r.twijfel,
         hoort_bij: r.hoort_bij !== null && r.hoort_bij < i ? ids[r.hoort_bij] : null
@@ -153,6 +156,8 @@ async function leesBon(ctx, tochBewaren = false) {
       stand('Garantiebewijs bewaren…');
       try { await api.wijzig('kp_bonnen', 'id=eq.' + id, { fotos: await bewaarGarantie(id, wachtend) }); }
       catch (e) { meld('De bon is gelezen, maar het garantiebewijs kon niet worden opgeslagen. Voeg het later toe.', true); }
+      // Een kaartje per apparaat op de bon (zie Apparaten).
+      await ap.vanBon({ id, winkel: u.winkel, datum: u.datum }, rijen).catch((e) => console.warn('apparaten', e));
     }
     lokaal.bestanden.forEach((x) => URL.revokeObjectURL(x.url));
     lokaal = { id, bestanden: wachtend.map((f) => ({ url: URL.createObjectURL(f), pdf: f.type === 'application/pdf' })) };
@@ -197,6 +202,7 @@ async function laadBon(id) {
   bon = b;
   regels = await api.haal('kp_bonregels', 'select=*&bon_id=eq.' + b.id + '&order=volgorde.asc');
 }
+export const huidig = () => ({ bon, regels });
 
 function hoeveelheid(r) {
   if (r.eenheid === 'kg') return `${getalTekst(r.aantal, 3)} kg${r.eenheidsprijs ? ` × ${euro(r.eenheidsprijs)}/kg` : ''}`;
@@ -216,6 +222,7 @@ export async function bonScherm(ctx) {
   const id = location.hash.split('/')[2];
   const nr = ctx.nr();
   await laadBon(id);
+  const apparatenBlok = await ap.bonBlok(bon, regels);
   if (nr !== ctx.nr()) return;
   const v = verschil(bon);
   const controle = bon.klopt
@@ -239,6 +246,7 @@ export async function bonScherm(ctx) {
     <h2 class="groepkop">${regels.length} regels</h2>
     <section class="kaart">${regels.map(regelKnop).join('') || '<p class="leegte">Geen regels gelezen.</p>'}
       <button class="knop licht breed" data-bon="nieuweregel">+ Regel toevoegen</button></section>
+    ${apparatenBlok}
     ${bon.status === 'controle' ? '<button class="knop breed" data-bon="klaar">Klaar met nakijken</button>' : '<p class="klein">Nagekeken.</p>'}
     <button class="knop licht breed gevaar" data-bon="wis">Bon verwijderen</button>`;
 }

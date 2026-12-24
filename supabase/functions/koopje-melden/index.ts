@@ -3,6 +3,7 @@
 // en meteen een melding als iets (of alleen een favoriet) onder de koopprijs komt (alleen overdag).
 // Kinderkleding: op hetzelfde uur een maatcontrole (6 maanden kleding, 4 maanden schoenen dezelfde maat).
 // Op zaterdag (zelfde uur): wensenlijst weer even bekijken, als er iets langer dan een week niet bekeken is.
+// Apparaten: een maand voor het einde van de garantie één melding (zelfde uur).
 // Bonfoto's waarvan de bewaartermijn voorbij is: elk uur weggooien.
 // Een ingelogd lid kan met {test:true} een testmelding naar de eigen telefoons sturen.
 // De verzendfunctie stuurAan() is ook bedoeld voor het onderdeel Kinderkleding.
@@ -104,8 +105,11 @@ async function ronde(db: SupabaseClient, forceer = false) {
   ]);
   const mensen = [...new Set((subs ?? []).map((s) => s.gebruiker))];
   if (!mensen.length) return { uur, mensen: 0 };
-  const [lijst, controles, { data: wensen }] = await Promise.all([aanbiedingen(db, datum), maatControles(db, datum),
-    db.from("kk_wensen").select("titel,bekeken_op").eq("gekocht", false)]);
+  const over31 = new Date(Date.parse(datum + "T12:00:00Z") + 31 * 864e5).toISOString().slice(0, 10);
+  const [lijst, controles, { data: wensen }, { data: garanties }] = await Promise.all([aanbiedingen(db, datum), maatControles(db, datum),
+    db.from("kk_wensen").select("titel,bekeken_op").eq("gekocht", false),
+    db.from("kp_apparaten").select("id,naam,winkel,garantie_tot").eq("weg", false).gte("garantie_tot", datum).lte("garantie_tot", over31).order("garantie_tot")]);
+  const datumNl = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("nl-NL", { day: "numeric", month: "long", timeZone: "UTC" });
   const weekGeleden = Date.now() - 7 * 864e5;
   const teBekijken = (wensen ?? []).filter((w) => !w.bekeken_op || Date.parse(w.bekeken_op) < weekGeleden);
   const verslag: Record<string, unknown>[] = [];
@@ -156,6 +160,20 @@ async function ronde(db: SupabaseClient, forceer = false) {
         open.forEach((c) => nieuw.push({ gebruiker: g, sleutel: c.sleutel }));
       }
     }
+    // Garantie loopt binnen een maand af: per apparaat één keer.
+    if (forceer || uur === v.uur) {
+      const open = (garanties ?? []).filter((a) => !al.has(`garantie:${a.id}:${a.garantie_tot}`));
+      if (open.length) {
+        uit.garantie = await stuurAan(db, g, {
+          titel: open.length === 1 ? `Garantie ${open[0].naam} loopt bijna af` : `Garantie van ${open.length} apparaten loopt bijna af`,
+          tekst: open.length === 1
+            ? `Nog tot ${datumNl(open[0].garantie_tot)}${open[0].winkel ? ` (${open[0].winkel})` : ""}. Werkt alles nog goed? Anders nu melden.`
+            : open.slice(0, 4).map((a) => `${a.naam}: tot ${datumNl(a.garantie_tot)}`).join("\n"),
+          url: "#/apparaten", tag: "koopje-garantie",
+        });
+        open.forEach((a) => nieuw.push({ gebruiker: g, sleutel: `garantie:${a.id}:${a.garantie_tot}` }));
+      }
+    }
     // Zaterdag: wensenlijst.
     if ((forceer || (zaterdag && uur === v.uur)) && teBekijken.length && !al.has("wensen:" + datum)) {
       uit.wensen = await stuurAan(db, g, {
@@ -168,7 +186,7 @@ async function ronde(db: SupabaseClient, forceer = false) {
     if (nieuw.length) await db.from("kp_gemeld").upsert(nieuw, { onConflict: "gebruiker,sleutel", ignoreDuplicates: true });
     verslag.push(uit);
   }
-  return { uur, datum, aanbiedingen: lijst.length, controles: controles.length, verslag };
+  return { uur, datum, aanbiedingen: lijst.length, controles: controles.length, garanties: (garanties ?? []).length, verslag };
 }
 
 Deno.serve(async (req) => {

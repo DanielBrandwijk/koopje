@@ -5,6 +5,7 @@ import * as meldingen from './meldingen.js';
 import * as kk from './kinderen.js';
 import * as kl from './kleding.js';
 import * as bn from './bonnen.js';
+import * as ap from './apparaten.js';
 import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -943,7 +944,7 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
-const PAGINAS = { kinderen: () => kk.scherm(kkCtx), volgen: () => kl.volgScherm(kkCtx), wensen: () => kl.wensScherm(kkCtx), bonnen: () => bn.scherm(kkCtx), bon: () => bn.bonScherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
+const PAGINAS = { kinderen: () => kk.scherm(kkCtx), volgen: () => kl.volgScherm(kkCtx), wensen: () => kl.wensScherm(kkCtx), bonnen: () => bn.scherm(kkCtx), bon: () => bn.bonScherm(kkCtx), apparaten: () => ap.scherm(kkCtx), '': weekScherm, lijst: lijstScherm, producten: productenScherm, koppelen: koppelScherm, bespaard: bespaardScherm, instellingen: instellingenScherm };
 const TABS = [
   ['', 'Deze week', '<path d="M7 3v3M17 3v3M4 9h16"/><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M9 14l2 2 4-4"/>'],
   ['lijst', 'Lijst', '<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
@@ -954,7 +955,7 @@ const TABS = [
 // Bovenin: Supermarkt | Kinderkleding. Onthoudt het laatst gebruikte onderdeel.
 const KK_PAGINAS = ['kinderen', 'volgen', 'wensen'];
 // Bonnen horen bij geen van beide: onder het laatst gebruikte onderdeel tonen.
-const BON_PAGINAS = ['bonnen', 'bon'];
+const BON_PAGINAS = ['bonnen', 'bon', 'apparaten'];
 const isKK = (pagina) => KK_PAGINAS.includes(pagina) || (BON_PAGINAS.includes(pagina) && lees('onderdeel') === 'kk');
 const KK_TABS = [
   ['kinderen', 'Kinderen', '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.3"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/>'],
@@ -1104,9 +1105,9 @@ document.addEventListener('submit', (e) => {
       .finally(() => { knop.disabled = false; });
     return;
   }
-  if (f.dataset.form === 'bonregel' || f.dataset.form === 'bonkop') {
+  if (f.dataset.form === 'bonregel' || f.dataset.form === 'bonkop' || f.dataset.form === 'apparaat') {
     const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
-    bn.formulier(f).then(() => { vel.close(); meld('Opgeslagen'); route(); })
+    (f.dataset.form === 'apparaat' ? ap.formulier(f) : bn.formulier(f)).then(() => { vel.close(); meld('Opgeslagen'); route(); })
       .catch((err) => { if (err.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); } f.querySelector('.foutregel').textContent = err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message; })
       .finally(() => { knop.disabled = false; });
     return;
@@ -1126,7 +1127,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon],[data-app]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
@@ -1135,6 +1136,7 @@ document.addEventListener('click', async (e) => {
       return;
     }
     if (el.dataset.bon) { if (await bn.klik(el, kkCtx)) await route(); return; }
+    if (el.dataset.app) { if (await ap.klik(el, kkCtx, bn.huidig)) await route(); return; }
     if (el.dataset.wensbekijk) { kl.bekeken(el.dataset.wensbekijk); return; } // link opent gewoon
     if (el.dataset.wens) { if (await kl.wensKlik(el, kkCtx)) await route(); return; }
     if (el.dataset.kkkind) { kl.kiesKind(el.dataset.kkkind); return kl.volgScherm(kkCtx); }
@@ -1240,7 +1242,7 @@ document.addEventListener('click', async (e) => {
       try { await meldingen.uitzetten(); } catch (e) { /* zonder bereik: de server ruimt het later op */ }
       await api.uitloggen();
       ['lid', 'producten', 'kandidaten', 'ophaallog', 'lijst', 'wachtrij'].forEach((k) => bewaar(k, null));
-      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis(); bn.wis();
+      producten = []; kandidaten = []; ophaallog = []; lijst = []; wachtrij = []; eigenActies = []; afgevinktGeschiedenis = []; kk.wis(); kl.wis(); bn.wis(); ap.wis();
       return inlogScherm();
     }
     if (doe === 'installeer' && installeer) { installeer.prompt(); await installeer.userChoice; installeer = null; return route(); }

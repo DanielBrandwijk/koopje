@@ -269,3 +269,11 @@ button.product { width: 100%; font: inherit; color: inherit; text-align: left; b
 @media (prefers-reduced-motion: reduce) { .laden { animation-duration: 3s; } }
 label.knop input[type="file"] { display: none; }
 progress#leesBalk { display: block; width: 100%; height: 8px; margin: 4px 0 12px; accent-color: var(--accent); }
+.apparaat { padding: 12px 0; border-top: 1px solid var(--rand); }
+.apparaat:first-child { border-top: 0; }
+.apparaat h3 { margin: 0 0 2px; font-size: 1.05rem; overflow-wrap: anywhere; }
+.apparaat .klein { margin: 2px 0; }
+.apparaat.weg { opacity: .7; }
+details.kaart > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.apparaat .knoppen { gap: 6px; margin-top: 8px; }
+.apparaat .knoppen .knop { flex: 0 1 auto; width: auto; min-height: 40px; padding: 6px 12px; font-size: .9rem; }
