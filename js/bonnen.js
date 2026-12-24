@@ -1,15 +1,17 @@
-// Bonnen, stap B1: bon fotograferen of delen, laten uitlezen, nakijken en verbeteren.
+// Bonnen, stap B1: bon fotograferen of delen, op de telefoon zelf lezen, nakijken en verbeteren.
+// Foto's van boodschappenbonnen verlaten de telefoon niet; bonnen van aankopen gaan als garantiebewijs naar de afgeschermde opslag.
 import * as api from './api.js';
+import * as lezer from './bonlezer.js';
 import { esc, euro, meld, lees, bewaar, leesGetal, getalTekst } from './hulp.js';
 
 const MAX_DELEN = 10;     // zoveel stukken mag één bon zijn
-const LANGE_ZIJDE = 2576;  // groter heeft geen zin voor het uitlezen
+const GARANTIE_ZIJDE = 2200; // garantiebewijs: scherp genoeg, niet te groot
 const OPSLAG = 'koopje-bonnen';
 
 let bonnen = lees('bonnen', []);
 let bon = null, regels = [];
 let wachtend = [];         // gekozen bestanden, nog niet uitgelezen
-let bonfoto = lees('bonfoto', 'nooit');
+let lokaal = { id: null, bestanden: [] }; // foto's van de laatst gelezen bon, alleen op deze telefoon
 let bezig = false;
 
 const plusDagen = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('sv-SE');
@@ -21,12 +23,8 @@ const verschil = (b) => (b.totaal === null ? null : Math.round((Number(b.som_reg
 /* ---------- Lijst met bonnen ---------- */
 export async function laad() {
   try {
-    const [b, inst] = await Promise.all([
-      api.haal('kp_bonnen', 'select=id,soort,winkel,datum,tijd,totaal,som_regels,klopt,status,korting,statiegeld&order=datum.desc.nullsfirst,gemaakt_op.desc&limit=300'),
-      api.haal('kp_instellingen', 'select=waarde&sleutel=eq.bonfoto')
-    ]);
-    bonnen = b; bewaar('bonnen', bonnen);
-    if (inst[0]) { bonfoto = inst[0].waarde; bewaar('bonfoto', bonfoto); }
+    bonnen = await api.haal('kp_bonnen', 'select=id,soort,winkel,datum,tijd,totaal,som_regels,klopt,status,korting,statiegeld&order=datum.desc.nullsfirst,gemaakt_op.desc&limit=300');
+    bewaar('bonnen', bonnen);
   } catch (e) { if (!e.offline) throw e; }
 }
 export const naTeKijken = () => bonnen.filter((b) => b.status === 'controle').length;
@@ -60,11 +58,12 @@ export async function scherm(ctx) {
     ${controle.length ? `<h2 class="groepkop">Nakijken (${controle.length})</h2><section class="kaart">${controle.map(bonRij).join('')}</section>` : ''}
     ${[...perMaand].map(([m, l]) => `<h2 class="groepkop">${esc(m)}</h2><section class="kaart">${l.map(bonRij).join('')}</section>`).join('')}
     ${!bonnen.length ? '<p class="leegte">Nog geen bonnen. Begin met je volgende boodschappen.</p>' : ''}
-    <p class="klein">Koopje bewaart winkel, datum en de regels van de bon. Betaal- en klantgegevens worden niet bewaard. Foto's van boodschappenbonnen gaan weg zodra je de bon hebt nagekeken (uiterlijk na 2 dagen), of na 7 dagen (Instellingen). Bonnen van aankopen blijven bewaard als garantiebewijs.</p>`;
+    <p class="klein">De bon wordt op deze telefoon gelezen; de foto gaat nergens heen. Koopje bewaart alleen winkel, datum en de regels, nooit betaal- of klantgegevens. Bonnen van aankopen bewaart Koopje als garantiebewijs.</p>`;
 }
 
 /* ---------- Bestanden kiezen en uitlezen ---------- */
-export function gekozen(lijst, ctx) {
+export function gekozen(lijst, ctx, waarvoor = 'kies') {
+  if (waarvoor === 'garantie') return garantieErbij([...lijst][0]);
   const nieuw = [...lijst].filter((f) => /^image\//.test(f.type) || f.type === 'application/pdf');
   if (!nieuw.length) return meld('Kies een foto of een pdf.', true);
   if (nieuw.some((f) => f.type === 'application/pdf') || wachtend.some((f) => f.type === 'application/pdf')) wachtend = nieuw.slice(0, 1);
@@ -80,6 +79,7 @@ function kiesVel(ctx) {
       : `<div class="voorbeelden">${wachtend.map((f, i) => `<figure><img data-voorbeeld src="${URL.createObjectURL(f)}" alt="Deel ${i + 1}">
         <button type="button" class="knop-rond" data-bon="weg" data-i="${i}" aria-label="Deel ${i + 1} weghalen">✕</button></figure>`).join('')}</div>
       <p class="klein">Lange bon? Maak meerdere foto's van boven naar beneden, met een stukje overlap.</p>
+      <p class="klein">Tip: leg de bon plat op een donkere ondergrond, met goed licht en zonder schaduw.</p>
       <label class="knop licht">+ Nog een foto<input type="file" accept="image/*" capture="environment" data-bonkies="erbij" hidden></label>`}
     <p class="foutregel" role="alert"></p>
     <div class="knoppen"><button type="button" class="knop licht" data-bon="annuleer">Annuleren</button>
@@ -87,35 +87,31 @@ function kiesVel(ctx) {
   if (!ctx.vel.open) ctx.vel.showModal();
 }
 
-// Foto verkleinen; een heel lange schermafbeelding in stukken knippen zodat de tekst leesbaar blijft.
-async function maakKlaar(f) {
-  if (f.type === 'application/pdf') {
-    if (f.size > 8 * 1024 * 1024) throw new Error('Deze pdf is te groot (max 8 MB).');
-    return [{ type: f.type, data: await base64(f) }];
-  }
-  const beeld = await createImageBitmap(f, { imageOrientation: 'from-image' }).catch(() => { throw new Error('Deze foto kan ik niet openen.'); });
-  const { width: w, height: h } = beeld;
-  const stukH = h / w > 2.6 ? Math.round(w * 2) : h;
-  const uit = [];
-  for (let y = 0; y < h; y += stukH - (stukH < h ? Math.round(w * 0.1) : 0)) {
-    const hoog = Math.min(stukH, h - y);
-    const schaal = Math.min(1, LANGE_ZIJDE / Math.max(w, hoog));
-    const c = document.createElement('canvas');
-    c.width = Math.round(w * schaal); c.height = Math.round(hoog * schaal);
-    c.getContext('2d').drawImage(beeld, 0, y, w, hoog, 0, 0, c.width, c.height);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
-    uit.push({ type: 'image/jpeg', data: await base64(blob) });
-    if (y + hoog >= h) break;
-  }
+// Verkleinde jpeg (voor het garantiebewijs).
+async function verklein(f) {
+  if (f.type === 'application/pdf') return f;
+  const beeld = await createImageBitmap(f, { imageOrientation: 'from-image' });
+  const schaal = Math.min(1, GARANTIE_ZIJDE / Math.max(beeld.width, beeld.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(beeld.width * schaal); c.height = Math.round(beeld.height * schaal);
+  c.getContext('2d').drawImage(beeld, 0, 0, c.width, c.height);
   beeld.close?.();
-  return uit;
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
 }
-const base64 = (blob) => new Promise((ok, fout) => {
-  const r = new FileReader();
-  r.onload = () => ok(String(r.result).split(',')[1]);
-  r.onerror = () => fout(new Error('Bestand lezen lukte niet.'));
-  r.readAsDataURL(blob);
-});
+async function sha(tekst) {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tekst)));
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function bewaarGarantie(bonId, bestanden) {
+  const paden = [];
+  for (const [i, f] of bestanden.entries()) {
+    const blob = await verklein(f);
+    const pad = `${bonId}/${Date.now()}-${i + 1}.${f.type === 'application/pdf' ? 'pdf' : 'jpg'}`;
+    await api.zetBestand(OPSLAG, pad, blob);
+    paden.push(pad);
+  }
+  return paden;
+}
 
 async function leesBon(ctx, tochBewaren = false) {
   if (bezig) return;
@@ -123,22 +119,52 @@ async function leesBon(ctx, tochBewaren = false) {
   const pdf = wachtend[0]?.type === 'application/pdf';
   const bron = pdf ? 'pdf' : wachtend.every((f) => f.type === 'image/png') ? 'schermafbeelding' : 'foto';
   ctx.vel.innerHTML = `<h2 id="velKop">Bon wordt gelezen…</h2><div class="laden" aria-hidden="true"></div>
-    <p class="klein" role="status">Dit duurt meestal 10 tot 40 seconden. Laat Koopje open.</p>`;
+    <p class="klein" role="status" id="leesStand">Even geduld…</p><progress id="leesBalk" max="1" value="0"></progress>
+    <p class="klein">Dit gebeurt op je telefoon. Laat Koopje open.</p>`;
+  const stand = (tekst, deel) => {
+    const t = ctx.vel.querySelector('#leesStand'), b = ctx.vel.querySelector('#leesBalk');
+    if (t && tekst) t.textContent = tekst;
+    if (b && deel !== undefined) b.value = deel;
+  };
   try {
-    const bestanden = [];
-    for (const f of wachtend) bestanden.push(...await maakKlaar(f));
-    if (bestanden.length > MAX_DELEN) throw new Error(`Te veel delen. Gebruik hooguit ${MAX_DELEN} foto's.`);
-    const r = await api.functie('koopje-bon', { bestanden, bron, tochBewaren });
-    if (r.dubbel) { bezig = false; return dubbelVel(ctx, r.dubbel); }
+    const u = await lezer.lees(wachtend, stand);
+    stand('Bon bewaren…');
+    // Dubbele bon? Zelfde winkel, dag, tijd en totaal.
+    const vingerafdruk = u.datum && u.totaal !== null ? await sha([u.winkel_code, u.datum, u.tijd || '', u.totaal.toFixed(2)].join('|')) : null;
+    if (vingerafdruk && !tochBewaren) {
+      const al = await api.haal('kp_bonnen', `select=id,winkel,datum,totaal&winkel_code=eq.${u.winkel_code}&datum=eq.${u.datum}&totaal=eq.${u.totaal}` + (u.tijd ? `&or=(tijd.is.null,tijd.eq.${u.tijd})` : '') + '&limit=1');
+      if (al.length) { bezig = false; return dubbelVel(ctx, al[0]); }
+    }
+    const id = crypto.randomUUID();
+    await api.voegToe('kp_bonnen', {
+      id, soort: u.soort, winkel: u.winkel.slice(0, 60), winkel_code: u.winkel_code, datum: u.datum, tijd: u.tijd, totaal: u.totaal,
+      bron, status: 'controle', vingerafdruk: tochBewaren ? null : vingerafdruk, opmerking: u.opmerking
+    });
+    try {
+      const ids = u.regels.map(() => crypto.randomUUID());
+      const rijen = u.regels.slice(0, 400).map((r, i) => ({
+        id: ids[i], bon_id: id, volgorde: i, soort: r.soort, bontekst: r.bontekst, omschrijving: r.omschrijving,
+        aantal: r.aantal, eenheid: r.eenheid, eenheidsprijs: r.eenheidsprijs, bedrag: r.bedrag, twijfel: r.twijfel,
+        hoort_bij: r.hoort_bij !== null && r.hoort_bij < i ? ids[r.hoort_bij] : null
+      }));
+      if (rijen.length) await api.voegToeAlle('kp_bonregels', rijen);
+    } catch (e) { await api.verwijderStil('kp_bonnen', 'id=eq.' + id); throw e; }
+    if (u.soort === 'aankoop') {
+      stand('Garantiebewijs bewaren…');
+      try { await api.wijzig('kp_bonnen', 'id=eq.' + id, { fotos: await bewaarGarantie(id, wachtend) }); }
+      catch (e) { meld('De bon is gelezen, maar het garantiebewijs kon niet worden opgeslagen. Voeg het later toe.', true); }
+    }
+    lokaal.bestanden.forEach((x) => URL.revokeObjectURL(x.url));
+    lokaal = { id, bestanden: wachtend.map((f) => ({ url: URL.createObjectURL(f), pdf: f.type === 'application/pdf' })) };
     wachtend = [];
     ctx.vel.close();
-    meld(r.klopt ? 'Bon gelezen. Het totaal klopt.' : 'Bon gelezen. Kijk de oranje regels even na.');
-    location.hash = '#/bon/' + r.id;
+    meld(u.klopt ? 'Bon gelezen. Het totaal klopt.' : 'Bon gelezen. Kijk de regels even na.');
+    location.hash = '#/bon/' + id;
   } catch (e) {
     if (e.uitgelogd) throw e;
+    if (e.status === 409) { bezig = false; return dubbelVel(ctx, { id: null, winkel: 'Deze bon', datum: null, totaal: null }); }
     kiesVel(ctx);
-    const msg = e.code === 'niet_ingesteld' ? 'Bon uitlezen is nog niet ingesteld. Vraag Daniël de sleutel toe te voegen.'
-      : e.offline ? 'Geen internetverbinding. Probeer het straks opnieuw; de foto\'s blijven klaarstaan.' : e.message;
+    const msg = e.offline ? 'Geen internetverbinding om de bon te bewaren. Probeer het straks opnieuw; de foto’s blijven klaarstaan.' : e.message;
     const fr = ctx.vel.querySelector('.foutregel');
     if (fr) fr.textContent = msg; else meld(msg, true);
   } finally {
@@ -146,11 +172,21 @@ async function leesBon(ctx, tochBewaren = false) {
   }
 }
 
+async function garantieErbij(f) {
+  if (!f || !bon) return;
+  if (!/^image\//.test(f.type) && f.type !== 'application/pdf') return meld('Kies een foto of een pdf.', true);
+  meld('Garantiebewijs opslaan…');
+  const paden = await bewaarGarantie(bon.id, [f]);
+  await api.wijzig('kp_bonnen', 'id=eq.' + bon.id, { fotos: [...bon.fotos, ...paden].slice(0, 10), foto_tot: null });
+  meld('Garantiebewijs bewaard');
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
 function dubbelVel(ctx, d) {
   ctx.vel.innerHTML = `<h2 id="velKop">Deze bon staat er al in</h2>
     <p>${esc(d.winkel)} · ${datumLang(d.datum)} · ${euro(d.totaal)}</p>
     <p class="klein">Zelfde winkel, dag, tijd en totaal. Is het echt een andere bon (bijvoorbeeld twee keer hetzelfde gekocht)? Bewaar hem dan toch.</p>
-    <div class="knoppen"><a class="knop licht" href="#/bon/${d.id}" data-bon="annuleer">Bekijk de bon</a>
+    <div class="knoppen">${d.id ? `<a class="knop licht" href="#/bon/${d.id}" data-bon="annuleer">Bekijk de bon</a>` : '<button type="button" class="knop licht" data-bon="annuleer">Annuleren</button>'}
       <button type="button" class="knop" data-bon="toch">Toch bewaren</button></div>`;
 }
 
@@ -196,7 +232,9 @@ export async function bonScherm(ctx) {
       ${controle}
       ${bon.opmerking ? `<p class="klein">Bij het lezen: ${esc(bon.opmerking)}</p>` : ''}
       <div class="knoppen links"><button class="knop licht" data-bon="kop">Gegevens</button>
-        ${bon.fotos.map((p, i) => `<button class="knop licht" data-bon="foto" data-pad="${esc(p)}">${p.endsWith('.pdf') ? 'Pdf' : 'Foto'}${bon.fotos.length > 1 ? ' ' + (i + 1) : ''} bekijken</button>`).join('')}</div>
+        ${bon.fotos.map((p, i) => `<button class="knop licht" data-bon="foto" data-pad="${esc(p)}">${p.endsWith('.pdf') ? 'Pdf' : 'Bon'}${bon.fotos.length > 1 ? ' ' + (i + 1) : ''} bekijken</button>`).join('')}
+        ${!bon.fotos.length && lokaal.id === bon.id ? lokaal.bestanden.map((x, i) => `<a class="knop licht" href="${x.url}" target="_blank" rel="noopener">${x.pdf ? 'Pdf' : 'Foto'}${lokaal.bestanden.length > 1 ? ' ' + (i + 1) : ''} bekijken</a>`).join('') : ''}
+        ${bon.soort === 'aankoop' ? `<label class="knop licht">${bon.fotos.length ? '+ Nog een bewijs' : 'Bon bewaren als garantiebewijs'}<input type="file" accept="image/*,application/pdf" data-bonkies="garantie" hidden></label>` : ''}</div>
     </section>
     <h2 class="groepkop">${regels.length} regels</h2>
     <section class="kaart">${regels.map(regelKnop).join('') || '<p class="leegte">Geen regels gelezen.</p>'}
@@ -264,7 +302,8 @@ export async function formulier(f) {
     if (Number.isNaN(totaal)) throw new Error('Het totaal klopt niet, bijvoorbeeld 48,73.');
     const soort = f.soort.value;
     const velden = { winkel: f.winkel.value.trim().slice(0, 60), datum: f.datum.value || null, tijd: f.tijd.value || null, totaal, soort };
-    if (soort !== bon.soort) velden.foto_tot = soort === 'aankoop' ? null : plusDagen(bonfoto === '7' ? 7 : bon.status === 'klaar' ? 0 : 2);
+    // Geen aankoop meer: het bewaarde bewijs gaat morgen weg.
+    if (soort !== bon.soort) velden.foto_tot = soort === 'aankoop' ? null : plusDagen(0);
     await api.wijzig('kp_bonnen', 'id=eq.' + bon.id, velden);
   }
 }
@@ -301,7 +340,6 @@ export async function klik(el, ctx) {
     if (!bon.klopt && !confirm('Het totaal klopt nog niet. Toch klaar met nakijken?')) return false;
     el.disabled = true;
     await api.wijzig('kp_bonnen', 'id=eq.' + bon.id, { status: 'klaar' });
-    if (bon.soort === 'boodschappen' && bonfoto !== '7') await fotosWeg().catch(() => { /* de server ruimt hem later op */ });
     meld('Bon nagekeken');
     location.hash = '#/bonnen';
     return false;
@@ -321,13 +359,7 @@ export async function klik(el, ctx) {
 /* ---------- Instelling ---------- */
 export function instellingBlok() {
   return `<section class="kaart vol"><h2>Bonnen</h2>
-    <p class="klein">Bonnen van aankopen (apparaten en dergelijke) blijven altijd bewaard als garantiebewijs. Voor boodschappenbonnen kies je zelf:</p>
-    <div class="keuzes">${[['nooit', 'Foto weggooien zodra de bon is nagekeken (uiterlijk na 2 dagen)'], ['7', 'Foto 7 dagen bewaren']].map(([k, l]) => `<label><input type="radio" name="bonfoto" data-bonfoto value="${k}" ${bonfoto === k ? 'checked' : ''}> ${l}</label>`).join('')}</div>
-    <p class="klein">Betaal- en klantgegevens worden nooit bewaard. Geldt voor jullie allebei.</p></section>`;
-}
-export async function zetBonfoto(waarde) {
-  await api.bewaarRij('kp_instellingen', { sleutel: 'bonfoto', waarde, gewijzigd_op: new Date().toISOString() }, 'sleutel');
-  bonfoto = waarde; bewaar('bonfoto', bonfoto);
+    <p class="klein">Bonnen worden op je telefoon gelezen: foto's van boodschappenbonnen gaan nergens heen. Bonnen van aankopen (apparaten en dergelijke) bewaart Koopje in een afgeschermde opslag als garantiebewijs. Betaal- en klantgegevens worden nooit bewaard.</p></section>`;
 }
 
 /* ---------- Gedeeld vanuit een andere app ---------- */
@@ -345,7 +377,7 @@ export async function gedeeldeBestanden() {
   return uit;
 }
 
-export function wis() { bonnen = []; bon = null; regels = []; wachtend = []; bewaar('bonnen', null); bewaar('bonfoto', null); }
+export function wis() { bonnen = []; bon = null; regels = []; wachtend = []; lokaal = { id: null, bestanden: [] }; bewaar('bonnen', null); lezer.stop(); }
 
 function icoon(naam) {
   if (naam === 'camera') return '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';

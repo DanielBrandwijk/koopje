@@ -98,11 +98,14 @@ export async function bewaarRij(tabel, rij, sleutel) {
   const Prefer = 'return=representation,resolution=merge-duplicates';
   return (await vraag(`/rest/v1/${tabel}?on_conflict=${sleutel}`, { method: 'POST', body: rij, headers: { Prefer }, token: await geldigToken() }))[0];
 }
-// Eigen serverfuncties (Supabase Edge Functions).
-export async function functie(naam, body) {
-  return vraag('/functions/v1/' + naam, { method: 'POST', body, token: await geldigToken() });
+// Veel rijen tegelijk toevoegen (één verzoek).
+export async function voegToeAlle(tabel, rijen) {
+  await vraag('/rest/v1/' + tabel, { method: 'POST', body: rijen, headers: { Prefer: 'return=minimal' }, token: await geldigToken() });
 }
-// Afgeschermde bestanden: een tijdelijke link om te bekijken, en weggooien.
+// Afgeschermde bestanden: opslaan, een tijdelijke link om te bekijken, en weggooien.
+export async function zetBestand(bak, pad, blob) {
+  await vraag(`/storage/v1/object/${bak}/${pad.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', bestand: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' }, token: await geldigToken() });
+}
 export async function tekenBestand(bak, pad, seconden = 600) {
   const r = await vraag(`/storage/v1/object/sign/${bak}/${pad.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', body: { expiresIn: seconden }, token: await geldigToken() });
   return url + '/storage/v1' + r.signedURL;

@@ -57,12 +57,15 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Wensen (`kk_wensen`): een link plakken, of delen vanuit een andere app (share_target in het manifest, `?titel=&tekst=&link=`). Op zaterdag een melding als iets langer dan een week niet bekeken is.
 
 ## Bonnen (B1)
-- Knop met bonnetje bovenin › `#/bonnen`, één bon op `#/bon/<id>`. Code: `js/bonnen.js`.
-- Uitlezen: edge function `koopje-bon` (Claude Haiku 5.5; klopt de som niet, één tweede poging met Sonnet 5.6). Sleutel: Supabase › Edge Functions › Secrets › `KOOPJE_ANTHROPIC`.
-- Tabellen `kp_bonnen` en `kp_bonregels`. De database telt de regels op (`som_regels`, `klopt`).
-  - Dubbele bon: zelfde winkel, dag, tijd en totaal.
-  - Betaal- en klantgegevens worden gefilterd (opdracht + regex in de functie).
-- Foto's staan in de afgeschermde opslag `koopje-bonnen`.
-  - Aankopen: blijven bewaard.
-  - Boodschappen: weg bij "Klaar", anders na `foto_tot` (koopje-melden ruimt elk uur op). Instelling `bonfoto`: `nooit` of `7`.
-- Delen › Koopje: `share_target` (POST naar `./delen`). De service worker zet bestanden in cache `koopje.gedeeld` en stuurt links door als `?titel=&tekst=&link=`.
+- Knop met bonnetje bovenin → `#/bonnen`. Foto maken, foto's of pdf kiezen, of delen vanuit een andere app (Delen → Koopje).
+- **Lezen gebeurt op de telefoon zelf** (`js/bonlezer.js`), zonder API of sleutel:
+  - foto's: tekstherkenning Tesseract (Nederlands), eerst grijs en met extra contrast;
+  - pdf's: pdf.js haalt de tekst eruit; een gescande pdf wordt als beeld gelezen;
+  - meerdere foto's van één lange bon worden aan elkaar geplakt (overlap valt weg).
+- De eerste keer laadt de telefoon ongeveer 7 MB (herkenner + Nederlandse taal); daarna staat het in de cache.
+- Na 120 s laden of 150 s lezen stopt het met een duidelijke melding, zodat het nooit blijft hangen.
+- De ontleder haalt winkel, datum/tijd, regels (aantal, kilo's, stukprijs), korting, statiegeld en het totaal eruit en controleert of het klopt. Betaal- en klantgegevens worden overgeslagen. Twijfelregels zijn oranje.
+- Dubbele bon: zelfde winkel, dag, tijd en totaal (vingerafdruk sha-256) → "Deze bon staat er al in", met "Toch bewaren".
+- Foto's van boodschappenbonnen verlaten de telefoon niet. Bonnen van winkels voor apparaten (Coolblue, bol, MediaMarkt, IKEA, GAMMA, Praxis, Karwei, Blokker) worden "Aankoop" en gaan als garantiebewijs naar de afgeschermde opslag `koopje-bonnen`. Bij elke aankoop kun je er later nog een bewijs bij zetten.
+- Bibliotheken staan in `vendor/` (zie `vendor/LEESMIJ.md`, Apache-2.0).
+- De oude serverfunctie `koopje-bon` geeft alleen nog "niet meer in gebruik" (410).

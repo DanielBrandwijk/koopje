@@ -1081,11 +1081,9 @@ document.addEventListener('change', async (e) => {
     return;
   }
   const kies = e.target.closest('[data-bonkies]');
-  if (kies) { const fs = [...kies.files]; kies.value = ''; if (fs.length) bn.gekozen(fs, kkCtx); return; }
-  const bf = e.target.closest('[data-bonfoto]');
-  if (bf) {
-    try { await bn.zetBonfoto(bf.value); meld('Opgeslagen'); }
-    catch (err) { meld(err.offline ? 'Geen internetverbinding. Probeer het straks opnieuw.' : err.message, true); instellingenScherm(); }
+  if (kies) {
+    const fs = [...kies.files]; kies.value = '';
+    if (fs.length) try { await bn.gekozen(fs, kkCtx, kies.dataset.bonkies); } catch (err) { if (err.uitgelogd) return inlogScherm('Log opnieuw in.'); meld(err.offline ? 'Geen internetverbinding.' : err.message, true); }
     return;
   }
   const el = e.target.closest('[data-meldvoorkeur]');
