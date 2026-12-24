@@ -268,10 +268,17 @@ function weekRegel(r, a, metWinkel) {
   const sub = [`${metWinkel ? WINKEL[a.winkel] + ' · ' : ''}${a.naam}`, a.actie_tekst, geldig(a)].filter(Boolean).map(esc).join(' · ');
   // Andere verpakking dan die van jullie: ook de prijs voor jullie verpakking laten zien.
   const anders = a.vergelijk === 'eenheid' && pe(a) !== null && Math.abs(Number(a.hoeveelheid) - Number(p.hoeveelheid)) > Number(p.hoeveelheid) * 0.05;
+  // Echt goedkoper dan wat je meestal betaalt (volgens je bonnen)?
+  const g = pz.gewoonlijk(p.id);
+  const mijnPrijs = g && (anders ? (g.eenheid !== null && p.hoeveelheid ? g.eenheid * Number(p.hoeveelheid) : null) : g.stuk);
+  const actiePrijs = anders ? pe(a) * Number(p.hoeveelheid) : Number(a.per_stuk);
+  const echtTekst = mijnPrijs ? (actiePrijs < mijnPrijs - 0.005
+      ? `<small class="echt">Echt goedkoper: je betaalt meestal ${euro(mijnPrijs)}</small>`
+      : `<small class="echt duur">Niet goedkoper dan je meestal betaalt (${euro(mijnPrijs)})</small>`) : '';
   const omgerekend = anders ? `<small class="koop">= ${euro(pe(a) * Number(p.hoeveelheid))} per ${esc(formaat(p))}</small>` : '';
   const doel = a.eigen ? `href="#/" data-eigen="${esc(a.eigen)}"` : `href="${esc(a.link || '#/koppelen')}" ${a.link ? 'target="_blank" rel="noopener"' : ''}`;
   return `<a class="product weekregel" ${doel}>
-    <span class="tekst"><b>${p.favoriet ? '<span class="ster" aria-label="Favoriet">★</span> ' : ''}${esc(p.naam)}${p.variant ? ` <span class="klein">${esc(p.variant)}</span>` : ''}</b><small>${sub}</small>${ahTekst}${elders}${labels ? `<span>${labels}</span>` : ''}</span>
+    <span class="tekst"><b>${p.favoriet ? '<span class="ster" aria-label="Favoriet">★</span> ' : ''}${esc(p.naam)}${p.variant ? ` <span class="klein">${esc(p.variant)}</span>` : ''}</b><small>${sub}</small>${echtTekst}${ahTekst}${elders}${labels ? `<span>${labels}</span>` : ''}</span>
     <span class="prijs"><b>${euro(a.per_stuk)}</b>${omgerekend}${p.normale_prijs !== null ? `<small>normaal ${euro(p.normale_prijs)}</small>` : ''}</span>
   </a>`;
 }
@@ -283,6 +290,7 @@ async function weekScherm() {
   if (!producten.length) scherm.innerHTML = '<p class="leegte">Even laden…</p>';
   const oud = await laadAlles();
   if (nr !== schermNr) return;
+  if (!weekScherm.prijzenGeladen) { weekScherm.prijzenGeladen = true; pz.laad().then(() => { if (nr === schermNr && !vel.open) route(); }).catch(() => {}); }
   zetTabs();
   const data = weekGegevens();
   // Alleen acties die echt goedkoper zijn dan jullie normale prijs tellen mee; de rest staat ingeklapt onderaan.
@@ -438,14 +446,18 @@ async function bespaardScherm() {
   const dagen = Math.max(7, (nu - jaarBegin) / 864e5);
   const perJaar = som(ditJaar) / dagen * 365;
 
+  const bonBlok = await pz.bespaardBlok().catch(() => '');
+  if (nr !== schermNr) return;
   scherm.innerHTML = `<div class="kop"><h1>Bespaard</h1></div>
+    ${bonBlok}
+    ${bonBlok ? '<h2 class="groepkop">Volgens je afgevinkte lijst</h2>' : ''}
     <div class="kaart vol bespaarblok">
       <div><small>Deze week</small><b>${euro(som(dezeWeek))}</b></div>
       <div><small>Deze maand</small><b>${euro(som(dezeMaand))}</b></div>
       <div><small>Dit jaar</small><b>${euro(som(ditJaar))}</b></div>
     </div>
     ${ditJaar.length ? `<p class="klein uitleg">Zo doorgaan levert ca. <b>${euro(perJaar)}</b> per jaar op.</p>` : ''}
-    <h2 class="groepkop">Per week</h2>
+    <h2 class="groepkop">Per week (afgevinkt)</h2>
     <div class="kaart vol staven" role="img" aria-label="Besparing per week, de laatste ${weken} weken">
       ${reeks.map((w) => `<div class="staaf"><span class="bedrag">${w.bedrag >= 0.5 ? Math.round(w.bedrag) : ''}</span><span class="staafbalk" style="height:${Math.round((w.bedrag / hoogste) * 100)}%"></span><small>wk ${weekNummer(w.van)}</small></div>`).join('')}
     </div>

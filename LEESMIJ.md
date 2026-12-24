@@ -100,3 +100,9 @@ Onze vaste boodschappen en waar ze deze week in de aanbieding zijn. Gemaakt door
 - Tik op een product (of in het product op **Wat je betaalde**): laatst betaald, laagste, gemiddeld, laatste 3 maanden, per winkel (goedkoopste eerst) en alle aankopen.
 - Korting op die regel gaat er al af. Waar het kan rekent Koopje per kilo of liter: bij gewogen artikelen vanzelf, anders als bij het product de verpakking is ingevuld (bijvoorbeeld 1,5 liter).
 - Alleen bonregels die aan een product gekoppeld zijn tellen mee (zie B2).
+
+## Echt bespaard en echt goedkoper (B4)
+- **Bespaard › Volgens je bonnen**: de korting die echt op je bonnen stond, deze week, maand en jaar, plus een schatting per jaar.
+- Daaronder: hoeveel je dit jaar onder en boven je normale prijs kocht (gekoppelde bonregels), en welke producten je vooral te duur kocht.
+- Het oude blok (afgevinkte lijst) staat eronder.
+- **Deze week**: bij een aanbieding staat "Echt goedkoper: je betaalt meestal € …" of "Niet goedkoper dan je meestal betaalt". Meestal = de middelste prijs van je bonnen in het laatste halfjaar, vanaf 2 aankopen.

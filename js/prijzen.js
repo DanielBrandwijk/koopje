@@ -84,4 +84,61 @@ function productScherm(ctx, pid) {
     <p class="klein">Korting die alleen als totaal onderaan de bon staat (zonder regel erbij), telt hier niet mee.</p>`;
 }
 
-export function wis() { alle = []; bewaar('prijzen', null); }
+/* ---------- B4: wat je meestal betaalt (voor "echt goedkoper?") ---------- */
+const mediaan = (l) => { if (!l.length) return null; const x = [...l].sort((a, b) => a - b); const m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
+// Over het laatste halfjaar, pas vanaf 2 aankopen. stuk = per verpakking, eenheid = per kilo/liter/…
+export function gewoonlijk(pid) {
+  const sinds = new Date(Date.now() - 183 * 864e5).toLocaleDateString('sv-SE');
+  const l = alle.filter((r) => r.product_id === pid && r.datum && r.datum >= sinds);
+  if (l.length < 2) return null;
+  const stuk = mediaan(l.filter((r) => r.per_stuk !== null).map((r) => Number(r.per_stuk)));
+  const eenheid = mediaan(l.filter((r) => r.per_eenheid !== null).map((r) => Number(r.per_eenheid)));
+  return { stuk, eenheid, n: l.length };
+}
+
+/* ---------- B4: echt bespaard volgens je bonnen ---------- */
+const maandag = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const dag = (d) => d.toLocaleDateString('sv-SE');
+// Wat had deze regel gekost tegen je normale prijs (per verpakking)?
+function normaalBedrag(r) {
+  const p = product(r.product_id);
+  if (!p || p.normale_prijs === null || p.normale_prijs === undefined) return null;
+  if (r.eenheid === 'st') return Number(p.normale_prijs) * Number(r.aantal);
+  if (p.hoeveelheid > 0 && p.eenheid === r.eenheid) return Number(p.normale_prijs) / Number(p.hoeveelheid) * Number(r.aantal);
+  return null;
+}
+export async function bespaardBlok() {
+  const nu = new Date();
+  const jaar = dag(new Date(nu.getFullYear(), 0, 1));
+  let bonnen = lees('bespaard_bonnen', []);
+  try {
+    const [b] = await Promise.all([
+      api.haal('kp_bonnen', `select=id,datum,korting&soort=eq.boodschappen&datum=gte.${jaar}&limit=2000`),
+      laad()
+    ]);
+    bonnen = b; bewaar('bespaard_bonnen', b);
+  } catch (e) { if (!e.offline) throw e; }
+  if (!bonnen.length) return '';
+  const week = dag(maandag(nu)), maand = dag(new Date(nu.getFullYear(), nu.getMonth(), 1));
+  const korting = (van) => bonnen.filter((b) => b.datum && b.datum >= van).reduce((t, b) => t + Number(b.korting || 0), 0);
+  const regels = alle.filter((r) => r.datum && r.datum >= jaar).map((r) => ({ ...r, normaal: normaalBedrag(r) })).filter((r) => r.normaal !== null);
+  const minder = regels.reduce((t, r) => t + Math.max(0, r.normaal - Number(r.netto)), 0);
+  const meer = regels.reduce((t, r) => t + Math.max(0, Number(r.netto) - r.normaal), 0);
+  const duurst = Object.values(regels.filter((r) => Number(r.netto) - r.normaal > 0.05).reduce((m, r) => {
+    const k = r.product_id; m[k] = m[k] || { id: k, b: 0, n: 0 }; m[k].b += Number(r.netto) - r.normaal; m[k].n++; return m; }, {})).sort((a, b) => b.b - a.b).slice(0, 3);
+  const dagen = Math.max(7, (nu - new Date(nu.getFullYear(), 0, 1)) / 864e5);
+  const ditJaar = korting(jaar);
+  return `<h2 class="groepkop">Volgens je bonnen</h2>
+    <div class="kaart vol bespaarblok">
+      <div><small>Deze week</small><b>${euro(korting(week))}</b></div>
+      <div><small>Deze maand</small><b>${euro(korting(maand))}</b></div>
+      <div><small>Dit jaar</small><b>${euro(ditJaar)}</b></div>
+    </div>
+    <p class="klein uitleg">Echte korting die op ${bonnen.length} ${bonnen.length === 1 ? 'bon' : 'bonnen'} stond${ditJaar > 0 ? `; zo doorgaan is ca. <b>${euro(ditJaar / dagen * 365)}</b> per jaar` : ''}.</p>
+    ${regels.length ? `<div class="kaart">
+      <div class="bonrij"><span class="tekst"><b>Goedkoper dan je normale prijs</b><small>${regels.length} gekoppelde aankopen dit jaar</small></span><span class="bedrag koop">${euro(minder)}</span></div>
+      <div class="bonrij"><span class="tekst"><b>Duurder dan je normale prijs</b>${duurst.length ? `<small>Vooral ${duurst.map((d) => esc(naam(product(d.id)))).join(', ')}</small>` : ''}</span><span class="bedrag">${euro(meer)}</span></div>
+    </div>` : '<p class="klein">Koppel bonregels aan je producten om te zien of je onder of boven je normale prijs koopt.</p>'}`;
+}
+
+export function wis() { alle = []; bewaar('prijzen', null); bewaar('bespaard_bonnen', null); }
