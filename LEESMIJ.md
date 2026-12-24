@@ -197,3 +197,7 @@ Klopt iets niet? Schrijf het nummer op met wat je zag (een schermafdruk helpt).
 
 ## Bewust niet gebouwd
 - Automatisch kleding- en techniekprijzen ophalen (affiliatefeeds van bol/Coolblue): die vereisen een openbare website.
+
+## Facturen van online bestellingen
+- De pdf-factuur van een AH-bezorging (Factuur + Specificatie) wordt apart gelezen (`ontleedFactuur` in `js/bonlezer.js`): alleen de specificatieregels, met de kopjes Statiegeld, Statiegeld retour en Verpakkingsmateriaal. Datum = afleverdatum. Adres, debiteurnummer en betaling worden niet bewaard.
+- De prijzen op de factuur zijn al na korting. "Uw voordeel" komt alleen in de opmerking, niet als korting (anders klopt het totaal niet).

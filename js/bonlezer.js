@@ -223,11 +223,70 @@ function zoekDatum(teksten) {
   return { datum: null, tijd: null };
 }
 
+/* ---------- Factuur van een online bestelling (AH bezorgen) ----------
+   Kolommen: Omschrijving | Aantal | Btw | Exclusief btw | Btw-bedrag | Inclusief btw.
+   De prijzen zijn al na korting; alleen de specificatie telt, adres en betaling niet. */
+const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+const DATUM_WOORD = new RegExp(`\\b(\\d{1,2})\\s+(${MAANDEN.join('|')})\\s+(20\\d{2})\\b`, 'i');
+const FACTUURREGEL = /^(.+?)\s+(?:(\d{1,4})\s+)?(\d{1,2}\s?%|geen)\s+(-?\d{1,5},\d{2})\s+(-?\d{1,5},\d{2})\s+(-?\d{1,5},\d{2})$/i;
+const KOPJES = /^(overig|statiegeld|statiegeld retour|verpakkingsmateriaal|verpakkingsmateriaal retour|verrekeningen|bezorging|kosten)$/i;
+const isFactuur = (alles) => /\bfactuur\b/i.test(alles) && /^\s*specificatie\b/im.test(alles) && /inclusief btw/i.test(alles);
+
+function factuurDatum(teksten) {
+  const kies = teksten.find((t) => /^\s*afleverdatum/i.test(t) && DATUM_WOORD.test(t)) || teksten.find((t) => DATUM_WOORD.test(t));
+  if (!kies) return null;
+  const m = kies.match(DATUM_WOORD);
+  return `${m[3]}-${String(MAANDEN.indexOf(m[2].toLowerCase()) + 1).padStart(2, '0')}-${String(Number(m[1])).padStart(2, '0')}`;
+}
+
+function ontleedFactuur(lijnen, w) {
+  const teksten = lijnen.map((l) => l.tekst.replace(/\s+/g, ' ').trim());
+  const datum = factuurDatum(teksten);
+  let totaal = null, voordeel = null;
+  for (const t of teksten) {
+    if (totaal === null && /^totaal inclusief btw/i.test(t)) { const bs = bedragen(t); if (bs.length) totaal = Math.abs(bs[bs.length - 1].waarde); }
+    if (voordeel === null && /uw voordeel/i.test(t)) { const bs = bedragen(t); if (bs.length) voordeel = Math.abs(bs[0].waarde); }
+  }
+  const regels = [];
+  let binnen = false, kopje = '';
+  for (const t of teksten) {
+    if (/^specificatie\b/i.test(t)) { binnen = true; continue; }
+    if (!binnen) continue;
+    if (/^betaald$/i.test(t)) break;
+    if (/^totaal\b/i.test(t)) { const bs = bedragen(t); if (bs.length && totaal === null) totaal = Math.abs(bs[bs.length - 1].waarde); break; }
+    if (KOPJES.test(t)) { kopje = t.toLowerCase(); continue; }
+    if (GEVOELIG.test(t)) continue;
+    const m = t.match(FACTUURREGEL);
+    if (!m) continue; // kopregel, paginanummer, adres, groepsnaam zonder bedrag
+    const bedrag = r2(getal(m[6]));
+    if (!bedrag) continue; // bezorgkosten 0,00
+    const naam = m[1].replace(/\s+BONUS$/i, '').trim();
+    const aantal = Number(m[2]) || 1;
+    let soort = 'artikel';
+    if (/statiegeld retour/.test(kopje)) soort = 'retour';
+    else if (/statiegeld/.test(kopje)) soort = 'statiegeld';
+    else if (/verpakking|verrekening|kosten|bezorging/.test(kopje) || /koopzegel|bezorgkosten|servicekosten|tasje/i.test(naam)) soort = 'overig';
+    regels.push({
+      soort, bontekst: naam.slice(0, 120), omschrijving: netjes(naam),
+      aantal: aantal < 10000 ? aantal : 1, eenheid: 'st', eenheidsprijs: aantal > 1 ? r2(Math.abs(bedrag) / aantal) : null,
+      bedrag: soort === 'retour' ? -Math.abs(bedrag) : bedrag, hoort_bij: null, twijfel: false,
+    });
+  }
+  const som = r2(regels.reduce((s, r) => s + r.bedrag, 0));
+  const klopt = totaal !== null && Math.abs(som - totaal) < 0.005;
+  const opmerking = !regels.length ? 'Geen artikelen gevonden in de specificatie van de factuur.'
+    : totaal === null ? 'Het totaal is niet gevonden. Vul het in bij Gegevens.'
+    : !klopt ? 'De regels en het totaal van de factuur verschillen. Kijk de regels na.'
+    : voordeel ? `Factuur van een bestelling. Je voordeel van ${voordeel.toFixed(2).replace('.', ',')} euro zit al in de prijzen.` : null;
+  return { soort: AANKOOP_WINKELS.includes(w[0]) ? 'aankoop' : 'boodschappen', winkel: w[1], winkel_code: w[0], datum, tijd: null, totaal, regels, opmerking, klopt, som };
+}
+
 export function ontleed(lijnen) {
   lijnen = lijnen.filter((l) => l.tekst && l.tekst.trim());
   const teksten = lijnen.map((l) => l.tekst);
   const alles = teksten.join('\n');
   const w = WINKELS.find(([, , re]) => re.test(alles)) || ['overig', '', null];
+  if (isFactuur(alles)) { const f = ontleedFactuur(lijnen, w); if (f.regels.length) return f; }
   const { datum, tijd } = zoekDatum(teksten);
 
   // Het totaal: de eerste "TOTAAL"-regel met een bedrag; alles daarna (betaling, btw) telt niet mee.
