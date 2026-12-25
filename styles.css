@@ -308,3 +308,5 @@ details.kaart > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .winkelmaat { border-top: 1px solid var(--rand, #d9e6e0); padding: 10px 0 4px; }
 .winkelmaat:first-of-type { border-top: 0; }
 .winkelmaat small { display: block; opacity: .8; margin-top: 4px; }
+.winkelmaat .gewoonte { margin: 4px 0 6px; font-size: .9rem; color: #444; }
+.winkelmaat .gewoonte .klein-knop { margin-left: 6px; }

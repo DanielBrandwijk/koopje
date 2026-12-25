@@ -1186,7 +1186,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon],[data-app],[data-tech],[data-delen],[data-b5],[data-seizoen]');
+  const el = e.target.closest('[data-doe],[data-product],[data-filter],[data-thema],[data-koppel],[data-koppelfilter],[data-weekwinkel],[data-vink],[data-item],[data-voorstel],[data-negeer],[data-lijstwinkel],[data-eigen],[data-kaart],[data-kk],[data-kkwinkel],[data-wmaatstd],[data-kkkind],[data-wens],[data-wensbekijk],[data-bon],[data-app],[data-tech],[data-delen],[data-b5],[data-seizoen]');
   if (!el) return;
   try {
     if (el.dataset.vink) {
@@ -1222,6 +1222,11 @@ document.addEventListener('click', async (e) => {
     if (el.dataset.wensbekijk) { kl.bekeken(el.dataset.wensbekijk); return; } // link opent gewoon
     if (el.dataset.wens) { if (await kl.wensKlik(el, kkCtx)) await route(); return; }
     if (el.dataset.kkkind) { kl.kiesKind(el.dataset.kkkind); return kl.volgScherm(kkCtx); }
+    if (el.dataset.wmaatstd) {
+      el.disabled = true;
+      try { await kl.neemWinkelMaatOver(el.dataset.wmaatstd); meld('Overgenomen'); } finally { el.disabled = false; }
+      return kl.volgScherm(kkCtx);
+    }
     if (el.dataset.kkwinkel) {
       el.disabled = true;
       try { await kl.kiesWinkel(el.dataset.kkwinkel); } finally { el.disabled = false; }

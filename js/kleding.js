@@ -63,6 +63,24 @@ async function laadVolgen() {
 }
 
 /* ---------- Maat per winkel ---------- */
+// Wat een winkel meestal doet (december 2026: HEMA, Zeeman, C&A, Wehkamp op eigen site; Lidl via lidl.de; H&M, Kiabi, Decathlon blokkeerden, die komen uit productlabels en productpagina's). 'std' is wat
+// "Neem over" erbij zet (kleiner/groter blijft zoals je het had). Zonder std: niets over te nemen.
+const GEWOONTE = {
+  hm: { tekst: 'Dubbele maten, zoals 110/116. Valt volgens ouders vaak ruim.', std: { dubbel: true } },
+  hema: { tekst: 'Shirts en truien in dubbele maten (110/116), broeken en jeans in enkele maten (110). Valt volgens ouders vaak ruim.', std: { dubbel: true } },
+  zeeman: { tekst: 'Vooral dubbele maten (98/104, 110/116). Valt volgens ouders vaak klein: kies dan zelf 1 maat groter.', std: { dubbel: true } },
+  lidl: { tekst: 'Dubbele maten (98/104, 110/116).', std: { dubbel: true } },
+  cna: { tekst: 'Enkele maten, van 92 tot 176.' },
+  wehkamp: { tekst: 'Enkele maten, maar het hangt af van het merk. Kijk bij het artikel.' },
+  zalando: { tekst: 'Hangt af van het merk. Kijk bij het artikel.' },
+  decathlon: { tekst: 'Maat in cm met leeftijd, zoals 113–122 cm (5–6 jaar). Zoek met je gewone maat.' },
+  kiabi: { tekst: 'Maat vaak in jaren, zoals 5 jaar. Niet kunnen nakijken: check de maattabel bij het artikel.' },
+  vinted: { tekst: 'Tweedehands: de maat hangt af van het merk.' },
+  scapino: { tekst: 'Vooral schoenen van verschillende merken. Kijk bij het artikel.' },
+  vanharen: { tekst: 'Vooral schoenen van verschillende merken. Kijk bij het artikel.' },
+  bristol: { tekst: 'Schoenen en kleding van verschillende merken. Kijk bij het artikel.' }
+};
+const zelfde = (a, b) => !!a.dubbel === !!b.dubbel;
 const STAPPEN = [[-1, '1 maat kleiner'], [0, 'Gewone maat'], [1, '1 maat groter'], [2, '2 maten groter']];
 function winkelMatenBlok(k, winkels) {
   const voorbeeld = (c) => [k.kledingmaat && 'boven ' + kk.maatBij(k, 'boven', c), k.ondermaat && 'onder ' + kk.maatBij(k, 'onder', c), k.schoenmaat && 'schoen ' + kk.maatBij(k, 'schoen', c)].filter(Boolean).join(' · ');
@@ -70,7 +88,9 @@ function winkelMatenBlok(k, winkels) {
     <p class="klein">Valt een winkel klein of groot, of werkt hij met dubbele maten zoals 110/116? Stel het hier in. Groeit ${esc(k.naam)}, dan schuift dit vanzelf mee.</p>
     ${winkels.map((c) => {
       const w = kk.winkelInstelling(k, c);
+      const g = GEWOONTE[c];
       return `<div class="winkelmaat"><b>${esc(WINKELS[c].naam)}</b>
+        ${g ? `<p class="gewoonte">Meestal: ${esc(g.tekst)}${g.std && !zelfde(w, g.std) ? ` <button type="button" class="klein-knop" data-wmaatstd="${c}">Neem over</button>` : ''}</p>` : ''}
         <div class="rij">
           <label class="veld">Kleding<select data-volg="wmaat" data-winkel="${c}" data-veld="stap">${STAPPEN.map(([s, t]) => `<option value="${s}" ${(w.stap || 0) === s ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
           <label class="veld">Schoenen<select data-volg="wmaat" data-winkel="${c}" data-veld="schoen">${STAPPEN.slice(0, 3).map(([s, t]) => `<option value="${s}" ${(w.schoen || 0) === s ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -91,6 +111,16 @@ async function winkelMaatWijzig(el, k) {
   await api.wijzig('kk_kinderen', 'id=eq.' + k.id, { winkelmaten: alle });
   k.winkelmaten = alle;
   return true;
+}
+
+export async function neemWinkelMaatOver(c) {
+  const k = kk.alle().find((x) => x.id === kindKeuze);
+  const g = GEWOONTE[c];
+  if (!k || !g || !g.std) return;
+  const alle = { ...(k.winkelmaten || {}) };
+  alle[c] = { ...(alle[c] || {}), ...g.std };
+  await api.wijzig('kk_kinderen', 'id=eq.' + k.id, { winkelmaten: alle });
+  k.winkelmaten = alle;
 }
 
 /* ---------- Volgen ---------- */
