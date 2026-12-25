@@ -17,7 +17,9 @@ export const WINKELS = {
   scapino: { naam: 'Scapino', domein: 'scapino.nl' },
   vanharen: { naam: 'vanHaren', domein: 'vanharen.nl' },
   bristol: { naam: 'Bristol', domein: 'bristol.nl' },
-  vinted: { naam: 'Vinted', domein: 'vinted.nl' }
+  vinted: { naam: 'Vinted', domein: 'vinted.nl' },
+  kleertjes: { naam: 'Kleertjes.com', domein: 'kleertjes.com' },
+  mango: { naam: 'Mango', domein: 'mango.com' }
 };
 // [code, naam, zoekwoord, schoenmaat?]
 export const CATEGORIEEN = [
@@ -76,6 +78,8 @@ const GEWOONTE = {
   decathlon: { tekst: 'Maat in cm met leeftijd, zoals 113–122 cm (5–6 jaar). Zoek met je gewone maat.' },
   kiabi: { tekst: 'Maat vaak in jaren, zoals 5 jaar. Niet kunnen nakijken: check de maattabel bij het artikel.' },
   vinted: { tekst: 'Tweedehands: de maat hangt af van het merk.' },
+  kleertjes: { tekst: 'Enkele maten (74 t/m 176), van veel merken. Elk merk valt anders: kijk bij het artikel.' },
+  mango: { tekst: 'Niet kunnen nakijken: check de maattabel bij het artikel.' },
   scapino: { tekst: 'Vooral schoenen van verschillende merken. Kijk bij het artikel.' },
   vanharen: { tekst: 'Vooral schoenen van verschillende merken. Kijk bij het artikel.' },
   bristol: { tekst: 'Schoenen en kleding van verschillende merken. Kijk bij het artikel.' }
