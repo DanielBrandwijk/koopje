@@ -42,7 +42,10 @@ const winkelVanUrl = (u) => {
 };
 // Broeken gaan op de ondermaat, schoenen en laarzen op de schoenmaat, de rest op de bovenmaat.
 export const ONDER = ['broeken'];
-const maatVoor = (k, cat) => (cat[3] ? (k.schoenmaat ? String(Number(k.schoenmaat)).replace('.', ',') : '') : ONDER.includes(cat[0]) ? kk.onderTekst(k) : kk.bovenTekst(k));
+const soortVan = (cat) => (cat[3] ? 'schoen' : ONDER.includes(cat[0]) ? 'onder' : 'boven');
+const maatVoor = (k, cat, winkel = null) => kk.maatBij(k, soortVan(cat), winkel);
+// Winkelcode bij een link (voor de maat van die winkel).
+const winkelCode = (u) => { try { const host = new URL(u).hostname.replace(/^www\./, ''); return Object.keys(WINKELS).find((c) => { const d = WINKELS[c].domein; return host === d || host.endsWith('.' + d) || host.startsWith(d.split('.')[0] + '.'); }) || null; } catch (e) { return null; } };
 function zoekLink(code, woord, maat) {
   const q = `${woord} ${maat.replace('–', '-')}`.trim();
   if (code === 'vinted') return `https://www.vinted.nl/catalog?search_text=${encodeURIComponent(q)}&order=newest_first`;
@@ -57,6 +60,37 @@ async function laadVolgen() {
     ]);
     bewaar('kkVolgen', volgen); bewaar('kkWensen', wensen);
   } catch (e) { if (!e.offline) throw e; }
+}
+
+/* ---------- Maat per winkel ---------- */
+const STAPPEN = [[-1, '1 maat kleiner'], [0, 'Gewone maat'], [1, '1 maat groter'], [2, '2 maten groter']];
+function winkelMatenBlok(k, winkels) {
+  const voorbeeld = (c) => [k.kledingmaat && 'boven ' + kk.maatBij(k, 'boven', c), k.ondermaat && 'onder ' + kk.maatBij(k, 'onder', c), k.schoenmaat && 'schoen ' + kk.maatBij(k, 'schoen', c)].filter(Boolean).join(' · ');
+  return `<section class="kaart vol"><h2>Maat per winkel</h2>
+    <p class="klein">Valt een winkel klein of groot, of werkt hij met dubbele maten zoals 110/116? Stel het hier in. Groeit ${esc(k.naam)}, dan schuift dit vanzelf mee.</p>
+    ${winkels.map((c) => {
+      const w = kk.winkelInstelling(k, c);
+      return `<div class="winkelmaat"><b>${esc(WINKELS[c].naam)}</b>
+        <div class="rij">
+          <label class="veld">Kleding<select data-volg="wmaat" data-winkel="${c}" data-veld="stap">${STAPPEN.map(([s, t]) => `<option value="${s}" ${(w.stap || 0) === s ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <label class="veld">Schoenen<select data-volg="wmaat" data-winkel="${c}" data-veld="schoen">${STAPPEN.slice(0, 3).map(([s, t]) => `<option value="${s}" ${(w.schoen || 0) === s ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        </div>
+        <label class="vink"><input type="checkbox" data-volg="wmaat" data-winkel="${c}" data-veld="dubbel" ${w.dubbel ? 'checked' : ''}> Dubbele maten (110/116)</label>
+        ${voorbeeld(c) ? `<small>Hier: ${esc(voorbeeld(c))}</small>` : ''}</div>`;
+    }).join('')}
+  </section>`;
+}
+async function winkelMaatWijzig(el, k) {
+  const c = el.dataset.winkel, veld = el.dataset.veld;
+  if (!WINKELS[c] || !['stap', 'schoen', 'dubbel'].includes(veld)) return false;
+  const alle = { ...(k.winkelmaten || {}) };
+  const w = { ...(alle[c] || {}) };
+  w[veld] = veld === 'dubbel' ? el.checked : Number(el.value);
+  if (!w.stap) delete w.stap; if (!w.schoen) delete w.schoen; if (!w.dubbel) delete w.dubbel;
+  if (Object.keys(w).length) alle[c] = w; else delete alle[c];
+  await api.wijzig('kk_kinderen', 'id=eq.' + k.id, { winkelmaten: alle });
+  k.winkelmaten = alle;
+  return true;
 }
 
 /* ---------- Volgen ---------- */
@@ -78,6 +112,7 @@ export async function volgScherm(ctx) {
     ${kinderen.length > 1 ? `<div class="filters" role="group" aria-label="Kind">${kinderen.map((x) => `<button type="button" data-kkkind="${x.id}" aria-pressed="${x.id === k.id}">${esc(x.naam)}</button>`).join('')}</div>` : ''}
     <section class="kaart vol"><h2>Winkels voor ${esc(k.naam)}</h2>
       <div class="kiezers" role="group" aria-label="Winkels">${Object.entries(WINKELS).map(([c, w]) => `<button type="button" data-kkwinkel="${c}" aria-pressed="${mijnWinkels.includes(c)}">${esc(w.naam)}</button>`).join('')}</div></section>
+    ${mijnWinkels.length ? winkelMatenBlok(k, mijnWinkels) : ''}
     <section class="kaart vol"><h2>Wat volgen?</h2>
       <p class="klein">Per categorie: vanaf hoeveel korting of onder welke prijs het voor jullie interessant is. ${k.kledingmaat || k.ondermaat || k.schoenmaat ? `Maat: ${[k.kledingmaat && 'boven ' + kk.bovenTekst(k), k.ondermaat && 'onder ' + kk.onderTekst(k), k.schoenmaat && 'schoenen ' + String(Number(k.schoenmaat)).replace('.', ',')].filter(Boolean).join(', ')}.` : ''}</p>
       ${CATEGORIEEN.map((cat) => {
@@ -92,7 +127,7 @@ export async function volgScherm(ctx) {
             <label class="veld">Of onder<input data-volg="max_prijs" data-cat="${c}" inputmode="decimal" placeholder="€ max" value="${v.max_prijs ? String(v.max_prijs).replace('.', ',') : ''}"></label>
           </div>
           ${mijnWinkels.length ? `<details class="zoeklinks"><summary>Nu zelf zoeken${maat ? ` in maat ${esc(maat)}` : ''}</summary>
-            <p>${mijnWinkels.map((w) => `<a href="${esc(zoekLink(w, woord, maat))}" target="_blank" rel="noopener">${esc(WINKELS[w].naam)}</a>`).join('')}</p></details>` : ''}` : ''}
+            <p>${mijnWinkels.map((w) => { const m = maatVoor(k, cat, w); return `<a href="${esc(zoekLink(w, woord, m))}" target="_blank" rel="noopener">${esc(WINKELS[w].naam)}${m && m !== maat ? ` (${esc(m)})` : ''}</a>`; }).join('')}</p></details>` : ''}` : ''}
         </div>`;
       }).join('')}
     </section>
@@ -102,6 +137,7 @@ export async function volgScherm(ctx) {
 export async function volgWijzig(el) {
   const k = kk.alle().find((x) => x.id === kindKeuze);
   if (!k) return;
+  if (el.dataset.volg === 'wmaat') return winkelMaatWijzig(el, k);
   const c = el.dataset.cat;
   const oud = volgen.find((v) => v.kind_id === k.id && v.categorie === c) || { kind_id: k.id, categorie: c, actief: false, min_korting: 30, max_prijs: null };
   const nieuw = { kind_id: k.id, categorie: c, actief: oud.actief, min_korting: oud.min_korting, max_prijs: oud.max_prijs, gewijzigd_op: new Date().toISOString() };
@@ -187,10 +223,13 @@ export function wensVel(ctx, w, voorinvul = {}) {
   const zetMaat = () => {
     const k = kinderen.find((x) => x.id === f.kind.value);
     if (!k || f.maat.value) return;
-    const m = /broek|jeans|legging|short|joggingbroek/i.test(f.titel?.value || '') && k.ondermaat ? kk.onderTekst(k) : kk.bovenTekst(k);
+    const soort = /schoen|laars|sneaker|sandaal|slipper/i.test(f.titel?.value || '') ? 'schoen'
+      : /broek|jeans|legging|short|joggingbroek/i.test(f.titel?.value || '') && k.ondermaat ? 'onder' : 'boven';
+    const m = kk.maatBij(k, soort, winkelCode(f.url?.value || ''));
     if (m) f.maat.value = m;
   };
   f.kind.addEventListener('change', zetMaat);
+  f.url?.addEventListener('change', zetMaat);
   if (nieuw) zetMaat();
 }
 

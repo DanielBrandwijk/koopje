@@ -304,3 +304,7 @@ details.kaart > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .seizoenrij { border: 1px solid var(--rand); border-radius: 12px; padding: 12px; margin: 0 0 12px; }
 .seizoenrij .keuzes { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
 .seizoenrij .keuzes label { display: flex; gap: 6px; align-items: center; }
+
+.winkelmaat { border-top: 1px solid var(--rand, #d9e6e0); padding: 10px 0 4px; }
+.winkelmaat:first-of-type { border-top: 0; }
+.winkelmaat small { display: block; opacity: .8; margin-top: 4px; }

@@ -66,6 +66,7 @@ Bovenin staat de keuze **Supermarkt | Kinderkleding | Techniek**. Koopje opent b
 
 ### Volgen
 - Per kind de winkels en per categorie een minimale korting of maximumprijs.
+- **Maat per winkel**: per gekozen winkel 1 maat kleiner, gewoon, 1 of 2 maten groter (kleding) en 1 maat kleiner/groter (schoenen), en eventueel dubbele maten (98/104, 110/116 …). Zoeklinks en de maat bij een wens (via de link) gebruiken de maat van die winkel. Groeit een kind, dan schuift dit vanzelf mee (`kk_kinderen.winkelmaten`).
 - Zoeklinks in de juiste maat (Vinted en webshops via Google): broeken met de ondermaat, schoenen en laarzen met de schoenmaat, de rest met de bovenmaat. Koopje haalt zelf geen kledingaanbiedingen op.
 
 ### Wensen

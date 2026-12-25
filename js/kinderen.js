@@ -20,6 +20,25 @@ export function maatTekst(van, tot) {
 }
 export const bovenTekst = (k) => maatTekst(k.kledingmaat, k.kledingmaat_tot);
 export const onderTekst = (k) => maatTekst(k.ondermaat, k.ondermaat_tot);
+
+// Maat per winkel (kk_kinderen.winkelmaten): { hm: { stap: 1, dubbel: true, schoen: 0 } }.
+// stap = zoveel maten groter (+) of kleiner (-) kopen; dubbel = winkel werkt met 98/104, 110/116 …
+const schuif = (m, stap) => { const i = KLEDINGMATEN.indexOf(Number(m)); return i < 0 ? Number(m) : KLEDINGMATEN[Math.min(KLEDINGMATEN.length - 1, Math.max(0, i + stap))]; };
+const paar = (m) => { const i = KLEDINGMATEN.indexOf(Number(m)); if (i < 0) return String(m); const j = i - (i % 2); return `${KLEDINGMATEN[j]}/${KLEDINGMATEN[j + 1] ?? KLEDINGMATEN[j]}`; };
+export const winkelInstelling = (k, winkel) => (winkel && k.winkelmaten && k.winkelmaten[winkel]) || {};
+export function maatBij(k, soort, winkel) {
+  const w = winkelInstelling(k, winkel);
+  if (soort === 'schoen') {
+    if (!k.schoenmaat) return '';
+    return schoenTekst(Math.min(48, Math.max(15, Number(k.schoenmaat) + (w.schoen || 0))));
+  }
+  const [van, tot] = soort === 'onder' ? [k.ondermaat, k.ondermaat_tot] : [k.kledingmaat, k.kledingmaat_tot];
+  if (!van) return '';
+  const v = schuif(van, w.stap || 0), t = tot ? schuif(tot, w.stap || 0) : null;
+  if (!w.dubbel) return maatTekst(v, t);
+  const a = paar(v), b = t ? paar(t) : a;
+  return a === b ? a : `${a}–${b}`;
+}
 // Eén maat verder; een bereik schuift helemaal op.
 function verder(van, tot) {
   const nv = volgendeKleding(van);
