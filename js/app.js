@@ -9,7 +9,7 @@ import * as ap from './apparaten.js';
 import * as tc from './techniek.js';
 import * as pz from './prijzen.js';
 import * as sz from './seizoen.js';
-import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat } from './hulp.js';
+import { esc, euro, leesGetal, getalTekst, meld, lees, bewaar, plat, kanDicteren, dicteer, stopDicteren } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
 const tabs = document.getElementById('tabs');
@@ -624,7 +624,8 @@ async function lijstScherm() {
   scherm.innerHTML = `<div class="kop"><h1>Boodschappen</h1><span id="syncStand" class="klein"></span></div>
     <form class="zoek" data-form="lijstnieuw" autocomplete="off">
       <label class="verborgen" for="nieuwItem">Toevoegen</label>
-      <input id="nieuwItem" name="tekst" maxlength="120" list="productNamen" placeholder="Iets toevoegen…" enterkeyhint="done">
+      <input id="nieuwItem" name="tekst" maxlength="400" list="productNamen" placeholder="Bijv. melk, brood en kaas" enterkeyhint="done">
+      ${kanDicteren ? '<button type="button" class="mic" data-doe="inspreken" aria-pressed="false" aria-label="Inspreken"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : ''}
       <button class="knop" aria-label="Toevoegen">+</button>
     </form>
     <datalist id="productNamen">${producten.filter((p) => p.actief).map((p) => `<option value="${esc(p.naam + (p.variant ? ' ' + p.variant : ''))}">`).join('')}</datalist>
@@ -642,20 +643,38 @@ async function lijstScherm() {
   zetTabs();
 }
 
+// Een vast product met precies deze naam.
+function zoekProduct(tekst) {
+  const t = plat(tekst.trim());
+  return producten.find((x) => x.actief && (plat(x.naam + (x.variant ? ' ' + x.variant : '')) === t)) || producten.find((x) => x.actief && plat(x.naam) === t);
+}
+// 'Melk, brood en kaas' wordt drie regels. Een product met 'en' in de naam ('peper en zout') blijft heel, net als '1,5 liter'.
+function splitsTekst(tekst) {
+  return tekst.replace(/(\d),(\d)/g, '$1\u0001$2').split(/[,;\n]/).map((d) => d.replace(/\u0001/g, ',').trim().replace(/^(?:en|plus)(?:\s+|$)/i, ''))
+    .flatMap((d) => (zoekProduct(d) ? [d] : d.split(/\s+(?:en|plus)\s+/i)))
+    .map((d) => d.trim().replace(/[.!?]+$/, '')).filter(Boolean)
+    .map((d) => (d.charAt(0).toUpperCase() + d.slice(1)).slice(0, 120));
+}
 function voegTekstToe(tekst) {
-  tekst = tekst.trim().slice(0, 120);
-  if (!tekst) return;
-  const t = plat(tekst);
-  const p = producten.find((x) => x.actief && (plat(x.naam + (x.variant ? ' ' + x.variant : '')) === t)) || producten.find((x) => x.actief && plat(x.naam) === t);
   const winkelKeuze = WINKEL[lijstWinkel] ? lijstWinkel : 'albert_heijn';
-  if (p) {
-    const r = weekGegevens().find((x) => x.p.id === p.id);
-    const a = r && (WINKEL[lijstWinkel] ? r.perWinkel[lijstWinkel] : r.beste);
-    const goed = a && (a.korting_pct === null || a.korting_pct > 0) ? a : null;
-    lijstWijzig({ soort: 'nieuw', rij: nieuweRij(p, goed, winkelKeuze) });
-  } else {
-    lijstWijzig({ soort: 'nieuw', rij: { ...nieuweRij(null, null, winkelKeuze), tekst } });
+  const dubbel = [];
+  let erbij = 0;
+  for (const deel of splitsTekst(tekst)) {
+    const p = zoekProduct(deel);
+    // Staat het al open op de lijst? Dan niet nog een keer. Afgevinkt van de vorige keer telt niet.
+    if (openItems().some((i) => (p && i.product_id === p.id) || plat(i.tekst) === plat(deel))) { dubbel.push(deel); continue; }
+    if (p) {
+      const r = weekGegevens().find((x) => x.p.id === p.id);
+      const a = r && (WINKEL[lijstWinkel] ? r.perWinkel[lijstWinkel] : r.beste);
+      const goed = a && (a.korting_pct === null || a.korting_pct > 0) ? a : null;
+      lijstWijzig({ soort: 'nieuw', rij: nieuweRij(p, goed, winkelKeuze) });
+    } else {
+      lijstWijzig({ soort: 'nieuw', rij: { ...nieuweRij(null, null, winkelKeuze), tekst: deel } });
+    }
+    erbij++;
   }
+  const delen = [erbij > 1 || (erbij && dubbel.length) ? `${erbij} op de lijst gezet` : '', dubbel.length ? `${dubbel.join(', ')} ${dubbel.length === 1 ? 'stond' : 'stonden'} er al op` : ''].filter(Boolean);
+  if (delen.length) meld(delen.join('. '));
 }
 
 function itemVel(i) {
@@ -1028,6 +1047,7 @@ function zetTabs() {
 
 async function route() {
   schermNr++;
+  stopDicteren();
   if (vel.open) vel.close();
   if (!api.ingelogd()) return inlogScherm();
   const [pagina = ''] = location.hash.replace(/^#\/?/, '').split('/');
@@ -1142,7 +1162,7 @@ document.addEventListener('submit', (e) => {
   if (!f) return;
   e.preventDefault();
   // Lijst: direct lokaal, zonder te wachten op de verbinding.
-  if (f.dataset.form === 'lijstnieuw') { voegTekstToe(f.tekst.value); f.tekst.value = ''; f.tekst.focus(); return; }
+  if (f.dataset.form === 'lijstnieuw') { stopDicteren(); voegTekstToe(f.tekst.value); f.tekst.value = ''; f.tekst.focus(); return; }
   if (f.dataset.form === 'wens') {
     const knop = f.querySelector('button:not([type="button"])'); knop.disabled = true;
     kl.bewaarWens(f).then(() => { vel.close(); meld('Bewaard'); if (location.hash !== '#/wensen') location.hash = '#/wensen'; else route(); })
@@ -1277,6 +1297,7 @@ document.addEventListener('click', async (e) => {
     if (el.dataset.product !== undefined) return productVel(producten.find((p) => p.id === el.dataset.product));
     const doe = el.dataset.doe;
     if (doe === 'sluit') return vel.close();
+    if (doe === 'inspreken') return dicteer(el, document.getElementById('nieuwItem'));
     if (doe === 'opnieuw') return start();
     if (doe === 'allevoorstellen') {
       const rv = lijstVoorstellen().filter((r) => lijstWinkel === 'alle' || r.beste.winkel === lijstWinkel);

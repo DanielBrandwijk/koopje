@@ -34,6 +34,8 @@ Bovenin staat de keuze **Supermarkt | Kinderkleding | Techniek**. Koopje opent b
 
 ### Lijst
 - Gedeelde boodschappenlijst: afvinken zie je meteen op de andere telefoon.
+- Meer tegelijk toevoegen: typ of spreek in "melk, brood en kaas". Wat er al op staat, komt er niet dubbel op.
+- Dit is de enige boodschappenlijst: de Gezinsplanner heeft er een knop naartoe en kan het eten van de week erop zetten.
 - Bovenaan voorstellen: deze week goedkoper dan normaal en nog niet op de lijst.
 - Via ⋯ pas je de betaalde prijs aan. **Afgevinkte opruimen** bewaart de regels voor Bespaard.
 

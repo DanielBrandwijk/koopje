@@ -162,6 +162,8 @@ fieldset.veld legend { padding: 0; margin-bottom: 6px; }
 .ingeklapt summary { font-size: .92rem; }
 
 /* Boodschappenlijst */
+.mic { display: grid; place-items: center; flex: none; width: 48px; height: 48px; color: var(--accent); background: var(--kaart); border: 1px solid var(--rand); border-radius: 50%; cursor: pointer; }
+.mic.aan { color: #fff; background: #c0392b; border-color: #c0392b; }
 .zoek .knop { min-width: 52px; padding: 0 14px; font-size: 1.4rem; }
 .live { color: var(--groen); font-weight: 600; }
 .teller.blauw { background: var(--blauw); }
